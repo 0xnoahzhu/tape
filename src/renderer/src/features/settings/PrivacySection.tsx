@@ -79,7 +79,7 @@ export function PrivacySection() {
       <DataFolder />
 
       <div style={{ marginTop: 20 }}>
-        {/* What the lock does not do (README › Lock screen): IB Gateway stays logged in. */}
+        {/* What the lock does not do (docs/GUIDE.md › Lock screen): IB Gateway stays logged in. */}
         <SectionHeader title={m.lockScreen} desc={noPin ? m.lockNoPin : m.lockScope} />
       </div>
       <OptionRow<AutoLock>

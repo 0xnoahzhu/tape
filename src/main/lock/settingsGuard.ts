@@ -5,7 +5,7 @@
 // the lock (a shorter auto-lock, PIN only, the unlock sound) need nothing.
 //
 // A guard against a change made in passing at an unlocked Tape, not a boundary: settings.json can
-// still be edited by the user account (see README › Lock screen).
+// still be edited by the user account (see docs/GUIDE.md › Lock screen).
 
 import { loosensLock } from '@shared/lock';
 import type { DeepPartial, Settings } from '@shared/types';
