@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { PriceCondition } from './conditions.ts';
 import { decodeMessage, decodeUnicodeEscapedString, isDecodedMessage } from './decoder.ts';
 import { IN_MSG_ID } from './messageIds.ts';
+import type { Execution, Order, OrderState } from './types.ts';
 import { normalize, normalizeEvents, type Normalized } from './__fixtures__/normalize.ts';
 import { loadStoqey } from './__fixtures__/stoqeyRef.ts';
 
@@ -189,5 +190,59 @@ describe('decoder: intentional differences from @stoqey/ib', () => {
   it('emits nothing for unknown message ids (@stoqey/ib reports error 505)', () => {
     expect(decodeMessage(['999', '1', 'x'], 193)).toEqual([]);
     if (stoqey) expect(normalize(stoqey.decode(['999', '1', 'x'], 193)[0].args[1])).toBe(505);
+  });
+});
+
+describe('decoder: text format changes of server versions 194..200', () => {
+  const fixture = (label: string, sv = 193) => synthetic.frames.find((f) => f.label === label && (f.serverVersion ?? 193) === sv)!.tokens;
+  /** A field the decoder must not have consumed: an extra one fails the frame with error 505. */
+  const decodes = (tokens: string[], sv: number) => {
+    const events = decodeMessage(tokens, sv);
+    expect(events.filter((e) => e.name === 'error' && e.args[1] === 505)).toEqual([]);
+    return events;
+  };
+
+  it('194: ERR_MSG has no version field and ends with the error time', () => {
+    const [e] = decodes(['4', '9022', '162', 'Historical Market Data Service error message', '', '1765000000000'], 194);
+    expect([e.name, (e.args[0] as Error).message, ...e.args.slice(1)]).toEqual(['error', 'Historical Market Data Service error message', 162, 9022, undefined]);
+    expect(decodes(['4', '-1', '2104', 'Market data farm connection is OK:usfarm', '', '1765000000000'], 228)).toEqual([
+      { name: 'info', args: ['Market data farm connection is OK:usfarm', 2104] },
+    ]);
+  });
+
+  it('196: historical data bars come without a range, HISTORICAL_DATA_END carries it', () => {
+    expect(decodes(['17', '1', '1', '20261001', '1', '2', '0.5', '1.5', '10', '1.2', '3'], 196).map((e) => e.args)).toEqual([
+      [1, '20261001', 1, 2, 0.5, 1.5, 10, 3, 1.2, undefined],
+    ]);
+    expect(decodes(['108', '1', 'S', 'E'], 196).map((e) => [e.name, ...e.args])).toEqual([['historicalData', 1, 'finished-S-E', -1, -1, -1, -1, -1, -1, -1, false]]);
+  });
+
+  it('195 / 198 / 199: openOrder reads the full preview fields, submitter and imbalanceOnly', () => {
+    const base = fixture('openOrder limit @193');
+    expect(base[106]).toBe(''); // commissionCurrency, then warningText
+    const preview = ['USD', '1', '2', '3', '4', '5', '6', '7', '8', '9', '5', 'too big', '1', 'U1', '10', '20', '30', '5', '5', '0'];
+    const tokens = [...base.slice(0, 107), ...preview, ...base.slice(107), 'jdoe', '1'];
+    const [e] = decodes(tokens, 199);
+    expect(e.name).toBe('openOrder');
+    const [, , order, state] = e.args as [number, unknown, Order, OrderState];
+    expect([order.submitter, order.imbalanceOnly]).toEqual(['jdoe', true]);
+    expect(state).toMatchObject({
+      marginCurrency: 'USD',
+      initMarginBeforeOutsideRTH: 1,
+      equityWithLoanAfterOutsideRTH: 9,
+      suggestedSize: 5,
+      rejectReason: 'too big',
+      orderAllocations: [{ account: 'U1', position: 10, positionDesired: 20, positionAfter: 30, desiredAllocQty: 5, allowedAllocQty: 5, isMonetary: false }],
+    });
+    // without the 199 field
+    const [e198] = decodes([...base.slice(0, 107), ...preview, ...base.slice(107), 'jdoe'], 198);
+    expect((e198.args[2] as Order).submitter).toBe('jdoe');
+  });
+
+  it('198: completedOrder and execDetails end with the submitter', () => {
+    const [c] = decodes([...fixture('completedOrder @193'), 'jdoe'], 198);
+    expect((c.args[1] as Order).submitter).toBe('jdoe');
+    const [x] = decodes([...fixture('execDetails'), 'jdoe'], 198);
+    expect((x.args[2] as Execution).submitter).toBe('jdoe');
   });
 });

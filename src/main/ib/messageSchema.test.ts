@@ -190,7 +190,8 @@ describe('decodeFrame', () => {
       ['f1', '1'],
       ['f2', '<xml/>'],
     ]);
-    expect(decodeFrame('in', ['250', 'x']).name).toBe('msg 250');
+    expect(decodeFrame('in', ['199', 'x']).name).toBe('msg 199');
+    expect(decodeFrame('in', ['399', '{}']).name).toBe('msg 199'); // protobuf (id + 200)
   });
 
   it('decodes requests encoded by the TWS encoder', () => {
@@ -430,5 +431,86 @@ describe('frame text', () => {
       const opts = { serverVersion: f.sv, firstReceived: f.first };
       expect(frameLogLine(t, f.dir, f.text, opts), f.text).toBe(formatLogLine({ t, dir: f.dir, ...decodeFrame(f.dir, f.tokens, opts) }));
     });
+  });
+});
+
+describe('server versions 194..228', () => {
+  it('decodes protobuf frames: base id, name, dotted fields, request id and wire size', () => {
+    const json = JSON.stringify({ reqId: 9010, contract: { conId: 265598, symbol: 'AAPL', secType: 'STK', exchange: 'SMART', currency: 'USD' } });
+    const d = decodeFrameText('out', `209\0${json}`, { serverVersion: 228 });
+    expect(d).toMatchObject({ msgId: '9', name: 'reqContractDetails', reqId: '9010', err: false });
+    expect(d.fields).toEqual([
+      ['reqId', '9010'],
+      ['contract.conId', '265598'],
+      ['contract.symbol', 'AAPL'],
+      ['contract.secType', 'STK'],
+      ['contract.exchange', 'SMART'],
+      ['contract.currency', 'USD'],
+    ]);
+    // 4-byte length + 4-byte id + the encoded message (reqId 3 bytes + contract 2 + 27)
+    expect(d.bytes).toBe(8 + 3 + 2 + 4 + 6 + 5 + 7 + 5);
+    expect(d.raw).toBe(`209␀${json}`);
+    expect(frameLogLine(0, 'out', `209\0${json}`, { serverVersion: 228 })).toContain('reqContractDetails 9010   reqId=9010  contract.conId=265598');
+  });
+
+  it('marks protobuf errors like text ones and lists long repeated fields by first and last item', () => {
+    const e = decodeFrameText('in', `204\0${JSON.stringify({ id: 7, errorCode: 200, errorMsg: 'No security definition', errorTime: 1765000000000 })}\0`, { serverVersion: 228 });
+    expect(e).toMatchObject({ name: 'error', reqId: '7', err: true });
+    const info = decodeFrameText('in', `204\0${JSON.stringify({ id: -1, errorCode: 2104, errorMsg: 'OK' })}\0`, { serverVersion: 228 });
+    expect(info.err).toBe(false);
+    const bars = Array.from({ length: 5 }, (_, i) => ({ date: `d${i}`, close: i }));
+    const h = decodeFrameText('in', `217\0${JSON.stringify({ reqId: 3, historicalDataBars: bars })}\0`, { serverVersion: 228 });
+    expect(h.fields).toEqual([
+      ['reqId', '3'],
+      ['historicalDataBars', '5 items'],
+      ['historicalDataBars[0].date', 'd0'],
+      ['historicalDataBars[0].close', '0'],
+      ['historicalDataBars[4].date', 'd4'],
+      ['historicalDataBars[4].close', '4'],
+    ]);
+  });
+
+  it('shows a protobuf frame whose JSON does not parse as unnamed fields', () => {
+    expect(decodeFrameText('in', '209\0{oops\0', { serverVersion: 228 }).fields).toEqual([['f1', '{oops']]);
+  });
+
+  it('194: error without version, with error time', () => {
+    const d = decodeFrameText('in', '4\x009022\x00162\x00msg\x00\x001765000000000\0', { serverVersion: 194 });
+    expect(d).toMatchObject({ name: 'error', reqId: '9022', err: true });
+    expect(d.fields).toEqual([
+      ['reqId', '9022'],
+      ['code', '162'],
+      ['msg', 'msg'],
+      ['advancedOrderReject', ''],
+      ['errorTime', '1765000000000'],
+    ]);
+  });
+
+  it('196: historical data range in historicalDataEnd', () => {
+    expect(decodeFrameText('in', '108\x001\x00S\x00E\0', { serverVersion: 196 })).toMatchObject({
+      name: 'historicalDataEnd',
+      reqId: '1',
+      fields: [
+        ['reqId', '1'],
+        ['startDate', 'S'],
+        ['endDate', 'E'],
+      ],
+    });
+    const bars = decodeFrameText('in', '17\x001\x001\x0020261001\x001\x002\x000.5\x001.5\x0010\x001.2\x003\0', { serverVersion: 196 });
+    expect(bars.fields.slice(0, 3)).toEqual([
+      ['reqId', '1'],
+      ['bars', '1'],
+      ['first', '20261001'],
+    ]);
+  });
+
+  it('198 / 200: execDetails submitter, reqExecutions day filters', () => {
+    const exec = synthetic.frames.find((f) => f.label === 'execDetails' && (f.serverVersion ?? 193) === 193)!.tokens;
+    expect(decodeFrame('in', [...exec, 'jdoe'], { serverVersion: 198 }).fields).toContainEqual(['submitter', 'jdoe']);
+    const req = decodeFrameText('out', '7\x003\x009015\x00\x00\x00\x00\x00\x00\x00\x002147483647\x000', { serverVersion: 200 });
+    expect(req.fields.slice(-2)).toEqual([
+      ['lastNDays', ''],
+      ['specificDates', '0'],
+    ]);
   });
 });

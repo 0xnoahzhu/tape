@@ -1,7 +1,8 @@
 // Incoming messages: a pure function turning the fields of one frame into the events it
 // produces, with the names and argument lists @stoqey/ib emits.
 //
-// Field order is the one of IB's EDecoder / EOrderDecoder for server versions 176..193;
+// Field order is the one of IB's EDecoder / EOrderDecoder for server versions 176..228 (text
+// frames; protobuf frames are decoded by protoDecoder.ts);
 // branches for older servers are unconditional (per-message version fields still sent on the
 // wire are honoured). Messages outside this client's scope are skipped: the frame length
 // tells where the next message starts, so skipping never desynchronises the stream.
@@ -274,12 +275,16 @@ const smartComponents: Decode = (r, emit) => {
 // ---------------------------------------------------------------------------
 // Historical data
 
+/** The end of a historical data set, reported as one more row (same as @stoqey/ib). */
+export const historicalDataEndEvent = (reqId: number, startDateStr: string, endDateStr: string): DecodedEvent => ({
+  name: EventName.historicalData,
+  args: [reqId, `finished-${startDateStr}-${endDateStr}`, -1, -1, -1, -1, -1, -1, -1, false],
+});
+
 const historicalData: Decode = (r, emit) => {
   const reqId = r.int();
-  const startDateStr = r.str();
-  const endDateStr = r.str();
-  // The end of the data set is reported as one more row (same as @stoqey/ib).
-  const completedIndicator = `finished-${startDateStr}-${endDateStr}`;
+  // From server version 196 the start and end come in their own message (HISTORICAL_DATA_END).
+  const range = r.sv < MIN_SERVER_VER.HISTORICAL_DATA_END ? [r.str(), r.str()] : undefined;
   let itemCount = r.int();
   while (itemCount-- > 0) {
     const date = r.str();
@@ -292,7 +297,15 @@ const historicalData: Decode = (r, emit) => {
     const barCount = r.int();
     emit(EventName.historicalData, reqId, date, open, high, low, close, volume, barCount, WAP, undefined);
   }
-  emit(EventName.historicalData, reqId, completedIndicator, -1, -1, -1, -1, -1, -1, -1, false);
+  if (range) {
+    const end = historicalDataEndEvent(reqId, range[0], range[1]);
+    emit(end.name, ...end.args);
+  }
+};
+
+const historicalDataEnd: Decode = (r, emit) => {
+  const end = historicalDataEndEvent(r.int(), r.str(), r.str());
+  emit(end.name, ...end.args);
 };
 
 const historicalDataUpdate: Decode = (r, emit) => {
@@ -649,10 +662,13 @@ const currentTime: Decode = (r, emit) => {
  * (the routing of @stoqey/ib, e.g. 2104 "farm connection is OK" arrives as info).
  */
 const errMsg: Decode = (r, emit) => {
-  const version = r.int();
-  if (version < 2) {
-    emit(EventName.error, new Error(r.str()), ErrorCode.UNKNOWN_ID, ErrorCode.NO_VALID_ID, undefined);
-    return;
+  // From server version 194 the version field is gone and the error time follows the message.
+  if (r.sv < MIN_SERVER_VER.ERROR_TIME) {
+    const version = r.int();
+    if (version < 2) {
+      emit(EventName.error, new Error(r.str()), ErrorCode.UNKNOWN_ID, ErrorCode.NO_VALID_ID, undefined);
+      return;
+    }
   }
   const id = r.int();
   const code = r.int();
@@ -667,9 +683,15 @@ const errMsg: Decode = (r, emit) => {
       advancedOrderReject = text; // keep malformed JSON as text instead of failing the frame
     }
   }
+  if (r.sv >= MIN_SERVER_VER.ERROR_TIME) r.str(); // error time (unix ms)
+  emitErrMsg(emit, id, code, msg, advancedOrderReject);
+};
+
+/** Routes an error message like @stoqey/ib: without a request id (-1) it is `info`. */
+export function emitErrMsg(emit: Emit, id: number, code: number, msg: string, advancedOrderReject: unknown): void {
   if (id === ErrorCode.NO_VALID_ID) emit(EventName.info, msg, code);
   else emit(EventName.error, new Error(msg), code, id, advancedOrderReject);
-};
+}
 
 // ---------------------------------------------------------------------------
 // Orders
@@ -909,6 +931,35 @@ class OrderReader {
     s.minCommission = r.doubleOrUndefined();
     s.maxCommission = r.doubleOrUndefined();
     s.commissionCurrency = r.str();
+    if (r.sv >= MIN_SERVER_VER.FULL_ORDER_PREVIEW_FIELDS) {
+      s.marginCurrency = r.str();
+      s.initMarginBeforeOutsideRTH = r.doubleOrUndefined();
+      s.maintMarginBeforeOutsideRTH = r.doubleOrUndefined();
+      s.equityWithLoanBeforeOutsideRTH = r.doubleOrUndefined();
+      s.initMarginChangeOutsideRTH = r.doubleOrUndefined();
+      s.maintMarginChangeOutsideRTH = r.doubleOrUndefined();
+      s.equityWithLoanChangeOutsideRTH = r.doubleOrUndefined();
+      s.initMarginAfterOutsideRTH = r.doubleOrUndefined();
+      s.maintMarginAfterOutsideRTH = r.doubleOrUndefined();
+      s.equityWithLoanAfterOutsideRTH = r.doubleOrUndefined();
+      s.suggestedSize = r.decimal();
+      s.rejectReason = r.str();
+      const n = r.int();
+      if (n > 0) {
+        s.orderAllocations = [];
+        for (let i = 0; i < n; i++) {
+          s.orderAllocations.push({
+            account: r.str(),
+            position: r.decimal(),
+            positionDesired: r.decimal(),
+            positionAfter: r.decimal(),
+            desiredAllocQty: r.decimal(),
+            allowedAllocQty: r.decimal(),
+            isMonetary: r.bool(),
+          });
+        }
+      }
+    }
     s.warningText = r.str();
   }
 
@@ -1078,6 +1129,8 @@ const openOrder: Decode = (r, emit) => {
     o.extOperator = r.str();
     o.manualOrderIndicator = r.intOrUndefined();
   }
+  if (r.sv >= MIN_SERVER_VER.SUBMITTER) o.submitter = r.str();
+  if (r.sv >= MIN_SERVER_VER.IMBALANCE_ONLY) o.imbalanceOnly = r.bool();
   emit(EventName.openOrder, o.orderId, d.contract, o, d.state);
 };
 
@@ -1131,6 +1184,7 @@ const completedOrder: Decode = (r, emit) => {
   s.completedStatus = r.str();
   d.pegBestPegMidOrderAttributes();
   d.customerAccountAndProfessional();
+  if (r.sv >= MIN_SERVER_VER.SUBMITTER) o.submitter = r.str();
   emit(EventName.completedOrder, d.contract, o, s);
 };
 
@@ -1180,6 +1234,7 @@ const executionData: Decode = (r, emit) => {
   exec.modelCode = r.str();
   exec.lastLiquidity = r.int() as Execution['lastLiquidity'];
   if (r.sv >= MIN_SERVER_VER.PENDING_PRICE_REVISION) exec.pendingPriceRevision = r.bool();
+  if (r.sv >= MIN_SERVER_VER.SUBMITTER) exec.submitter = r.str();
   emit(EventName.execDetails, reqId, contract, exec);
 };
 
@@ -1297,6 +1352,7 @@ const DECODERS: ReadonlyMap<number, Decode> = new Map<number, Decode>([
   [IN_MSG_ID.MARKET_DEPTH_L2, marketDepthL2],
   [IN_MSG_ID.MANAGED_ACCTS, managedAccts],
   [IN_MSG_ID.HISTORICAL_DATA, historicalData],
+  [IN_MSG_ID.HISTORICAL_DATA_END, historicalDataEnd],
   [IN_MSG_ID.BOND_CONTRACT_DATA, bondContractData],
   [IN_MSG_ID.TICK_OPTION_COMPUTATION, tickOptionComputation],
   [IN_MSG_ID.TICK_GENERIC, tickGeneric],

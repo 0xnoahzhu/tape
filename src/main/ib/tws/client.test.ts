@@ -52,16 +52,16 @@ async function ready(
 const stk: Contract = { conId: 265598, symbol: 'AAPL', secType: 'STK', exchange: 'SMART', currency: 'USD' };
 
 describe('IBApi handshake and lifecycle', () => {
-  it('negotiates v176..193, sends START_API and emits connected / server before nextValidId', async () => {
+  it('negotiates v176..228, sends START_API and emits connected / server before nextValidId', async () => {
     const { fake, api, log } = await setup();
     await nextEvent(api, EventName.nextValidId);
     const session = await fake.session();
-    expect(session.versionRange).toBe('v176..193');
+    expect(session.versionRange).toBe('v176..228');
     expect(session.frames[0]).toEqual(['71', '2', '121', '']);
     expect(api.isConnected).toBe(true);
     expect(api.serverVersion).toBe(193);
     expect(log.map(([n]) => n)).toEqual(['sent', 'received', 'sent', 'connected', 'server', 'received', 'managedAccounts', 'received', 'nextValidId']);
-    expect(log[0][1]).toEqual([['API\0', 0, 0, 0, 9, 'v176..193'], 'v176..193']);
+    expect(log[0][1]).toEqual([['API\0', 0, 0, 0, 9, 'v176..228'], 'v176..228']);
     expect(log[1][1]).toEqual([['193', '20261004 12:00:00 China Standard Time'], '193\x0020261004 12:00:00 China Standard Time\0']);
     expect(log[2][1]).toEqual([[71, 2, 121, ''], '71\x002\x00121\0']);
     expect(log[4][1]).toEqual([193, '20261004 12:00:00 China Standard Time']);
@@ -147,10 +147,10 @@ describe('IBApi handshake and lifecycle', () => {
     expect(log.map(([n]) => n)).not.toContain('connected');
   });
 
-  it('rejects servers newer than 193 with error 506', async () => {
-    const { api } = await setup({ serverVersion: 201 });
+  it('rejects servers newer than 228 with error 506', async () => {
+    const { api } = await setup({ serverVersion: 229 });
     const [err, code] = await nextEvent(api, EventName.error);
-    expect([code, (err as Error).message]).toEqual([506, 'Unsupported Version 201']);
+    expect([code, (err as Error).message]).toEqual([506, 'Unsupported Version 229']);
     await nextEvent(api, EventName.disconnected);
   });
 

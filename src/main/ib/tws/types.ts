@@ -25,6 +25,11 @@ export interface IBApiCreationOptions {
   clientId?: number;
   /** Outgoing message limit per second (IB allows 50). Default 45, halved for 10 s after IB's error 100. */
   maxReqPerSec?: number;
+  /**
+   * Highest server version to offer in the handshake (MIN_SERVER_VERSION..MAX_SERVER_VERSION).
+   * Default MAX_SERVER_VERSION. A lower one keeps an older protocol, e.g. for comparisons.
+   */
+  maxServerVersion?: number;
 }
 
 export interface TagValue {
@@ -338,7 +343,13 @@ export interface Order {
   professionalCustomer?: boolean;
   bondAccruedInterest?: string;
   includeOvernight?: boolean;
+  /** IB's Early session (20:00-21:00 ET on ATSs); protobuf orders only (server version 228+). */
+  includeEarly?: boolean;
+  /** Order conditions are also evaluated in the Early session (server version 228+). */
+  conditionsIncludeEarly?: boolean;
   manualOrderIndicator?: number;
+  /** Who submitted the order (server version 198+). */
+  submitter?: string;
 }
 
 export interface OrderState {
@@ -359,6 +370,31 @@ export interface OrderState {
   warningText?: string;
   completedTime?: string;
   completedStatus?: string;
+  /** Preview (whatIf) fields of server version 195+. */
+  marginCurrency?: string;
+  initMarginBeforeOutsideRTH?: number;
+  maintMarginBeforeOutsideRTH?: number;
+  equityWithLoanBeforeOutsideRTH?: number;
+  initMarginChangeOutsideRTH?: number;
+  maintMarginChangeOutsideRTH?: number;
+  equityWithLoanChangeOutsideRTH?: number;
+  initMarginAfterOutsideRTH?: number;
+  maintMarginAfterOutsideRTH?: number;
+  equityWithLoanAfterOutsideRTH?: number;
+  suggestedSize?: number;
+  rejectReason?: string;
+  orderAllocations?: OrderAllocation[];
+}
+
+/** Per-account allocation of a previewed (whatIf) order, server version 195+. */
+export interface OrderAllocation {
+  account?: string;
+  position?: number;
+  positionDesired?: number;
+  positionAfter?: number;
+  desiredAllocQty?: number;
+  allowedAllocQty?: number;
+  isMonetary?: boolean;
 }
 
 /** Optional attributes of cancelOrder / reqGlobalCancel. */
@@ -391,6 +427,8 @@ export interface Execution {
   modelCode?: string;
   lastLiquidity?: Liquidities;
   pendingPriceRevision?: boolean;
+  /** Server version 198+. */
+  submitter?: string;
 }
 
 /** Filter of reqExecutions (time format "yyyymmdd-hh:mm:ss"). */

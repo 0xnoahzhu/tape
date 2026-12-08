@@ -2,8 +2,9 @@
 //
 // Tokens are what the `sent` event reports: nested arrays flattened, booleans converted to
 // 1 / 0, numbers and strings as given and undefined / null kept (they are sent as empty
-// fields). The field order is the one of IB's EClient for server versions 176..193; branches
-// for older servers are unconditional. Requests the server version cannot carry throw a
+// fields). The field order is the one of IB's EClient for server versions 176..202 (the text
+// form of each request, used below the version that moves it to protobuf: protoEncoder.ts);
+// branches for older servers are unconditional. Requests the server version cannot carry throw a
 // TwsEncodeError, which the client reports as an `error` event (nothing is sent).
 //
 // Wire format follows the IB TWS API (EClient/EDecoder). Portions derived from @stoqey/ib (MIT, Copyright (c) the @stoqey/ib authors)
@@ -463,7 +464,7 @@ export function reqCompletedOrders(_sv: number, apiOnly: boolean): Token[] {
   return toTokens([OUT_MSG_ID.REQ_COMPLETED_ORDERS, apiOnly]);
 }
 
-export function reqExecutions(_sv: number, reqId: number, filter: ExecutionFilter): Token[] {
+export function reqExecutions(sv: number, reqId: number, filter: ExecutionFilter): Token[] {
   const VERSION = 3;
   return toTokens([
     OUT_MSG_ID.REQ_EXECUTIONS,
@@ -476,6 +477,8 @@ export function reqExecutions(_sv: number, reqId: number, filter: ExecutionFilte
     filter.secType,
     filter.exchange,
     filter.side,
+    // server version 200: lastNDays (unset) and no specific dates
+    sv >= MIN_SERVER_VER.PARAMETRIZED_DAYS_OF_EXECUTIONS ? [INT_MAX, 0] : [],
   ]);
 }
 
@@ -538,8 +541,8 @@ function conditionFields(cond: OrderCondition): unknown[] {
   return out;
 }
 
-/** Rejects order attributes newer than the server (only versions 176..193 can be connected). */
-function checkOrder(sv: number, id: number, order: Order): void {
+/** Rejects order attributes newer than the server. */
+export function checkOrder(sv: number, id: number, order: Order): void {
   const fail = (message: string) => {
     throw new TwsEncodeError(sv, message, ErrorCode.UPDATE_TWS, id);
   };
@@ -547,6 +550,10 @@ function checkOrder(sv: number, id: number, order: Order): void {
   if (sv < MIN_SERVER_VER.PROFESSIONAL_CUSTOMER && order.professionalCustomer) fail('It does not support professional customer parameter');
   if (sv < MIN_SERVER_VER.INCLUDE_OVERNIGHT && order.includeOvernight) fail('It does not support include overnight parameter');
   if (sv < MIN_SERVER_VER.CME_TAGGING_FIELDS && order.manualOrderIndicator) fail('It does not support manual order indicator parameter');
+  if (sv < MIN_SERVER_VER.IMBALANCE_ONLY && order.imbalanceOnly) fail('It does not support imbalance only parameter');
+  if (sv < MIN_SERVER_VER.EARLY_SESSION && (order.includeEarly || order.conditionsIncludeEarly)) {
+    fail('It does not support the Early session (includeEarly); upgrade TWS / IB Gateway to 10.53 or later');
+  }
 }
 
 export function placeOrder(sv: number, id: number, contract: Contract, order: Order): Token[] {
@@ -747,6 +754,7 @@ export function placeOrder(sv: number, id: number, contract: Contract, order: Or
   if (sv >= MIN_SERVER_VER.RFQ_FIELDS && sv < MIN_SERVER_VER.UNDO_RFQ_FIELDS) t.push('', INT_MAX);
   if (sv >= MIN_SERVER_VER.INCLUDE_OVERNIGHT) t.push(order.includeOvernight);
   if (sv >= MIN_SERVER_VER.CME_TAGGING_FIELDS) t.push(order.manualOrderIndicator);
+  if (sv >= MIN_SERVER_VER.IMBALANCE_ONLY) t.push(order.imbalanceOnly);
   const tokens = toTokens(t);
   checkFieldText(sv, tokens, id);
   return tokens;

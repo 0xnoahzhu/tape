@@ -17,7 +17,7 @@
 import { readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app } from 'electron';
-import { EventName, type Order, type OrderState } from './tws';
+import { EventName, PROTOBUF_MSG_ID, type Order, type OrderState } from './tws';
 import type { ApiLogEntry } from '@shared/types';
 import type { ApiLog, MainContext } from '../context';
 import { createLogFileWriter, expiredLogFiles, logFileName } from './apiLogFiles';
@@ -82,7 +82,10 @@ function now(): number {
   return taskTime;
 }
 
-/** Parses the message id at the start of a frame's text (-1 when there is none). */
+/**
+ * Parses the message id at the start of a frame's text (-1 when there is none). A protobuf
+ * frame leads with its id plus PROTOBUF_MSG_ID; the id of its message is returned.
+ */
 function leadingId(text: string): number {
   let n = 0;
   let i = 0;
@@ -91,7 +94,7 @@ function leadingId(text: string): number {
     if (c < 48 || c > 57) break;
     n = n * 10 + c - 48;
   }
-  return i ? n : -1;
+  return i ? (n > PROTOBUF_MSG_ID ? n - PROTOBUF_MSG_ID : n) : -1;
 }
 
 /**

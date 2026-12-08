@@ -1,6 +1,7 @@
 // Transport of the TWS API: one TCP socket, the "API\0" handshake and 4-byte big-endian length
-// framing of NUL-separated UTF-8 fields in both directions. Pacing, priorities and elision of
-// outgoing frames live in sendQueue.ts.
+// framing in both directions. What a frame holds (text fields or, from server version 201, a
+// binary message id and protobuf) is frames.ts's; pacing, priorities and elision of outgoing
+// frames live in sendQueue.ts.
 //
 // Incoming bytes are buffered as a list of chunks and only joined once a whole frame is
 // available, so large responses (historical data) are not copied once per network chunk and
@@ -11,6 +12,10 @@
 
 import { connect as netConnect, type Socket } from 'node:net';
 import { frameText, type Token } from './encoder.ts';
+import { splitFields } from './frames.ts';
+import type { EncodedFrame } from './frames.ts';
+
+export { splitFields };
 
 /** Largest frame accepted (the limit of IB's clients). Larger lengths mean a corrupt stream. */
 export const MAX_FRAME_LENGTH = 0xffffff;
@@ -18,8 +23,8 @@ export const MAX_FRAME_LENGTH = 0xffffff;
 export interface ConnectionEvents {
   /** The TCP connection is established. */
   open(): void;
-  /** One complete incoming frame: its fields and its text (fields joined by NUL, with the final NUL). */
-  frame(fields: string[], text: string): void;
+  /** One complete incoming frame: its payload (without the length prefix). */
+  frame(payload: Buffer): void;
   /** A frame was written: the tokens and their text (fields joined by NUL). */
   sent(tokens: unknown[], text: string): void;
   /** Socket error or a corrupt incoming stream (the socket is closed afterwards). */
@@ -39,13 +44,6 @@ const lengthPrefix = (n: number): Buffer => {
   b.writeUInt32BE(n, 0);
   return b;
 };
-
-/** Splits a frame's text into fields (every field is NUL-terminated). */
-export function splitFields(text: string): string[] {
-  const fields = text.split('\0');
-  if (fields.length && fields[fields.length - 1] === '') fields.pop();
-  return fields;
-}
 
 /** Encodes a frame from its text (fields joined by NUL): length prefix + text + final NUL, in one allocation. */
 export function encodeFrameText(text: string): Buffer {
@@ -118,7 +116,7 @@ export class TwsConnection {
     return this.closed;
   }
 
-  /** Writes the handshake: "API\0" followed by the length-prefixed version range ("v176..193"). False when the socket is gone. */
+  /** Writes the handshake: "API\0" followed by the length-prefixed version range ("v176..228"). False when the socket is gone. */
   sendHandshake(versionRange: string): boolean {
     const version = Buffer.from(versionRange, 'utf8');
     const prefix = lengthPrefix(version.length);
@@ -127,11 +125,10 @@ export class TwsConnection {
     return true;
   }
 
-  /** Writes one frame now and reports it as `sent`; false when the socket is gone. */
-  write(tokens: Token[]): boolean {
-    const text = frameText(tokens);
-    if (!this.writeRaw(encodeFrameText(text))) return false;
-    this.notifySent(tokens, text);
+  /** Writes one encoded frame now and reports it as `sent`; false when the socket is gone. */
+  write(frame: EncodedFrame): boolean {
+    if (!this.writeRaw(Buffer.concat([lengthPrefix(frame.payload.length), frame.payload]))) return false;
+    this.notifySent(frame.tokens, frame.text);
     return true;
   }
 
@@ -192,9 +189,8 @@ export class TwsConnection {
       if (first.length === total) this.chunks.shift();
       else this.chunks[0] = first.subarray(total);
       this.buffered -= total;
-      const text = frame.toString('utf8');
       try {
-        this.events.frame(splitFields(text), text);
+        this.events.frame(frame);
       } catch (err) {
         // The buffer is already consistent; keep processing the following frames and let
         // the exception surface as an uncaught error (as a throwing listener would).

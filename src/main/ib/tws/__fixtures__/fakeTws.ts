@@ -1,8 +1,13 @@
 // Test helper: a minimal TWS / IB Gateway stand-in on a local TCP port. It reads the "API\0"
 // handshake, answers with a server version, parses the client's length-prefixed frames and
-// lets tests send frames (or arbitrary bytes) back.
+// lets tests send frames (or arbitrary bytes) back. From server version 201 it speaks the
+// binary message id and protobuf: a client protobuf frame is recorded as [offset id, JSON].
 
 import { createServer, type Server, type Socket } from 'node:net';
+import { IN_MSG_ID, PROTOBUF_MSG_ID } from '../messageIds.ts';
+import { decodeProto, encodeProto } from '../proto.ts';
+import { REQUEST_MESSAGES } from '../protoEncoder.ts';
+import type { MessageName, MessageTypes } from '../protoSchema.ts';
 
 export interface FakeTwsOptions {
   /** Version sent back after the handshake (default 193). */
@@ -12,6 +17,27 @@ export interface FakeTwsOptions {
   autoReady?: boolean;
   account?: string;
   nextValidId?: number;
+  /** Server version 201+: send managedAccounts / nextValidId as protobuf (default true). */
+  protoReady?: boolean;
+}
+
+const int32 = (n: number): Buffer => {
+  const b = Buffer.alloc(4);
+  b.writeInt32BE(n, 0);
+  return b;
+};
+
+/** Encodes one frame with a binary message id (server version 201+): text fields after the id. */
+export function binaryFrame(fields: ReadonlyArray<string | number>): Buffer {
+  const rest = fields.length > 1 ? Buffer.from(fields.slice(1).map(String).join('\0') + '\0', 'utf8') : Buffer.alloc(0);
+  const payload = Buffer.concat([int32(Number(fields[0])), rest]);
+  return Buffer.concat([int32(payload.length), payload]);
+}
+
+/** Encodes one protobuf frame (server version 201+) for an incoming message id. */
+export function protoFrame<N extends MessageName>(msgId: number, message: N, value: MessageTypes[N]): Buffer {
+  const payload = Buffer.concat([int32(msgId + PROTOBUF_MSG_ID), Buffer.from(encodeProto(message, value))]);
+  return Buffer.concat([int32(payload.length), payload]);
 }
 
 /** Encodes one frame: 4-byte big-endian length + NUL-terminated fields. */
@@ -24,7 +50,7 @@ export function frame(fields: ReadonlyArray<string | number>): Buffer {
 
 export class FakeTwsSession {
   readonly socket: Socket;
-  /** Version range of the handshake ("v176..193"). */
+  /** Version range of the handshake ("v176..228"). */
   versionRange: string | undefined;
   /** Client frames after the handshake (fields), with their arrival times. */
   readonly frames: string[][] = [];
@@ -45,8 +71,21 @@ export class FakeTwsSession {
     socket.on('error', () => undefined);
   }
 
+  /** The version this session answered with (binary message ids from 201). */
+  get serverVersion(): number {
+    return Number(this.options.serverVersion ?? 193);
+  }
+
+  private get binaryIds(): boolean {
+    return this.versionRange !== undefined && this.serverVersion >= 201;
+  }
+
   send(fields: ReadonlyArray<string | number>): void {
-    this.socket.write(frame(fields));
+    this.socket.write(this.binaryIds ? binaryFrame(fields) : frame(fields));
+  }
+
+  sendProto<N extends MessageName>(msgId: number, message: N, value: MessageTypes[N]): void {
+    this.socket.write(protoFrame(msgId, message, value));
   }
 
   sendRaw(data: Buffer): void {
@@ -94,25 +133,51 @@ export class FakeTwsSession {
       if (this.buf.subarray(0, 4).toString() !== 'API\0') throw new Error('fake TWS: bad handshake');
       const len = this.buf.readUInt32BE(4);
       if (this.buf.length < 8 + len) return;
-      this.versionRange = this.buf.subarray(8, 8 + len).toString();
+      const range = this.buf.subarray(8, 8 + len).toString();
       this.buf = this.buf.subarray(8 + len);
-      this.send([this.options.serverVersion ?? 193, this.options.connTime ?? '20261004 12:00:00 China Standard Time']);
+      // The version reply is always text.
+      this.socket.write(frame([this.options.serverVersion ?? 193, this.options.connTime ?? '20261004 12:00:00 China Standard Time']));
+      this.versionRange = range;
     }
     while (this.buf.length >= 4) {
       const len = this.buf.readUInt32BE(0);
       if (this.buf.length < 4 + len) break;
-      const fields = this.buf.subarray(4, 4 + len).toString('utf8').split('\0');
-      if (fields[fields.length - 1] === '') fields.pop();
+      const payload = this.buf.subarray(4, 4 + len);
       this.buf = this.buf.subarray(4 + len);
+      const fields = this.binaryIds ? this.binaryFields(payload) : textFields(payload);
       this.frames.push(fields);
       this.times.push(Date.now());
-      if (fields[0] === '71' && this.options.autoReady !== false) {
-        this.send([15, 1, this.options.account ?? 'DU123']);
-        this.send([9, 1, this.options.nextValidId ?? 1]);
-      }
+      if ((fields[0] === '71' || fields[0] === String(71 + PROTOBUF_MSG_ID)) && this.options.autoReady !== false) this.ready();
     }
     this.wake();
   }
+
+  private ready(): void {
+    const account = this.options.account ?? 'DU123';
+    const orderId = this.options.nextValidId ?? 1;
+    if (this.binaryIds && this.options.protoReady !== false) {
+      this.sendProto(IN_MSG_ID.MANAGED_ACCTS, 'ManagedAccounts', { accountsList: account });
+      this.sendProto(IN_MSG_ID.NEXT_VALID_ID, 'NextValidId', { orderId });
+    } else {
+      this.send([15, 1, account]);
+      this.send([9, 1, orderId]);
+    }
+  }
+
+  /** A binary-id frame: [id, ...text fields], or [offset id, message JSON] for protobuf. */
+  private binaryFields(payload: Buffer): string[] {
+    const id = payload.readInt32BE(0);
+    if (id <= PROTOBUF_MSG_ID) return [String(id), ...textFields(payload.subarray(4))];
+    const message = REQUEST_MESSAGES.get(id - PROTOBUF_MSG_ID);
+    if (!message) throw new Error(`fake TWS: unknown protobuf request ${id}`);
+    return [String(id), JSON.stringify(decodeProto(message, payload.subarray(4)))];
+  }
+}
+
+function textFields(payload: Buffer): string[] {
+  const fields = payload.toString('utf8').split('\0');
+  if (fields[fields.length - 1] === '') fields.pop();
+  return fields;
 }
 
 export class FakeTws {

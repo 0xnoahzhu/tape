@@ -8,8 +8,10 @@
 // Field layouts follow the TWS decoder / encoder (ib/tws) for modern servers (server version
 // 176+, TWS / IB Gateway 10.x); older layouts only differ in a few version tokens, which are
 // handled where they shift the fields. Tokens without a name are listed as f<position>.
+// Protobuf frames (server version 201+) reach the log as their offset id and the message as
+// JSON; their fields are the message's, nested ones as dotted paths.
 
-import { IBApiTickType, IN_MSG_ID, OUT_MSG_ID } from './tws';
+import { encodeProto, IBApiTickType, IN_MSG_ID, OUT_MSG_ID, PROTOBUF_MSG_ID, protoMessageOf, REQUEST_MESSAGES } from './tws';
 import { hms } from '@shared/format';
 import type { ApiLogEntry } from '@shared/types';
 import { isErrorCode, isScannerCancelAck } from './errorCodes';
@@ -299,7 +301,9 @@ function contractDetails(r: FieldReader): void {
 
 function historicalData(r: FieldReader): void {
   if (r.sv < 124) r.f('version');
-  r.fs('reqId', 'startDate', 'endDate');
+  r.f('reqId');
+  // From 196 the range comes in historicalDataEnd.
+  if (r.sv < 196) r.fs('startDate', 'endDate');
   const n = r.int();
   r.add('bars', String(n));
   const perBar = r.sv < 124 ? 9 : 8;
@@ -393,7 +397,15 @@ const IN_SCHEMAS: Record<string, Schema> = {
   completedOrder: { compact: true, read: completedOrder },
   completedOrdersEnd: plain(),
   orderBound: withId('orderId', 'permId', 'clientId', 'orderId'),
-  error: withId('reqId', 'version', 'reqId', 'code', 'msg', 'advancedOrderReject'),
+  error: {
+    id: 'reqId',
+    read(r) {
+      // 194+: no version field; the error time (Unix ms) ends the message.
+      if (r.sv < 194) r.f('version');
+      r.fs('reqId', 'code', 'msg', 'advancedOrderReject');
+      if (r.sv >= 194) r.f('errorTime');
+    },
+  },
   nextValidId: plain('version', 'orderId'),
   managedAccounts: plain('version', 'accounts'),
   currentTime: plain('version', 'time'),
@@ -450,11 +462,13 @@ const IN_SCHEMAS: Record<string, Schema> = {
       r.fs('reqId', 'orderId', 'conId', 'symbol', 'secType', 'lastTradeDate', 'strike', 'right', 'multiplier', 'exchange', 'currency', 'localSymbol', 'tradingClass');
       r.fs('execId', 'time', 'account', 'execExchange', 'side', 'shares', 'price', 'permId', 'clientId', 'liquidation', 'cumQty', 'avgPrice');
       r.fs('orderRef', 'evRule', 'evMultiplier', 'modelCode', 'lastLiquidity', 'pendingPriceRevision');
+      if (r.sv >= 198) r.f('submitter');
     },
   },
   execDetailsEnd: withId('reqId', 'version', 'reqId'),
   commissionReport: plain('version', 'execId', 'commission', 'currency', 'realizedPNL', 'yield', 'yieldRedemptionDate'),
   historicalData: { id: 'reqId', compact: true, read: historicalData },
+  historicalDataEnd: withId('reqId', 'reqId', 'startDate', 'endDate'),
   historicalDataUpdate: withId('reqId', 'reqId', 'barCount', 'date', 'open', 'close', 'high', 'low', 'wap', 'volume'),
   headTimestamp: withId('reqId', 'reqId', 'headTimestamp'),
   contractDetails: { id: 'reqId', compact: true, read: contractDetails },
@@ -575,9 +589,11 @@ function placeOrder(r: FieldReader): void {
     r.add('conditions', conditions.join(' '));
     r.fs('conditionsIgnoreRth', 'conditionsCancelOrder');
   }
-  // The variable middle of the message is not walked: includeOvernight is the last field before
-  // the manual order indicator (192+).
-  if (r.sv >= 189 && r.fromEnd(r.sv >= 192 ? 1 : 0) === '1') r.add('includeOvernight', '1');
+  // The variable middle of the message is not walked: includeOvernight is followed by the manual
+  // order indicator (192+) and imbalanceOnly (199+).
+  const after = (r.sv >= 192 ? 1 : 0) + (r.sv >= 199 ? 1 : 0);
+  if (r.sv >= 189 && r.fromEnd(after) === '1') r.add('includeOvernight', '1');
+  if (r.sv >= 199 && r.fromEnd() === '1') r.add('imbalanceOnly', '1');
 }
 
 const OUT_SCHEMAS: Record<string, Schema> = {
@@ -633,7 +649,13 @@ const OUT_SCHEMAS: Record<string, Schema> = {
   cancelPnL: withId('reqId', 'reqId'),
   reqPnLSingle: withId('reqId', 'reqId', 'account', 'modelCode', 'conId'),
   cancelPnLSingle: withId('reqId', 'reqId'),
-  reqExecutions: withId('reqId', 'version', 'reqId', 'clientId', 'account', 'time', 'symbol', 'secType', 'exchange', 'side'),
+  reqExecutions: {
+    id: 'reqId',
+    read(r) {
+      r.fs('version', 'reqId', 'clientId', 'account', 'time', 'symbol', 'secType', 'exchange', 'side');
+      if (r.sv >= 200) r.fs('lastNDays', 'specificDates');
+    },
+  },
   reqContractDetails: {
     id: 'reqId',
     read(r) {
@@ -782,6 +804,7 @@ function handshake(versions: string): DecodedFrame {
 function decodeTokens(dir: Direction, tokens: string[], bytes: number, opts: DecodeOptions): DecodedFrame {
   const sv = opts.serverVersion || DEFAULT_SERVER_VERSION;
   const raw = tokens.join(SEP);
+  if (!(dir === 'in' && opts.firstReceived) && Number(tokens[0]) > PROTOBUF_MSG_ID) return decodeProtoTokens(dir, tokens, raw);
 
   if (dir === 'in' && opts.firstReceived) {
     return {
@@ -816,6 +839,70 @@ function decodeTokens(dir: Direction, tokens: string[], bytes: number, opts: Dec
   const err =
     dir === 'in' && name === 'error' && Number.isFinite(code) && isErrorCode(code) && !isScannerCancelAck(code, fieldValue(fields, 'msg') ?? '');
   return reqId ? { msgId, name, reqId, fields, bytes, err, raw } : { msgId, name, fields, bytes, err, raw };
+}
+
+// ---------------------------------------------------------------------------
+// Protobuf frames
+
+/** Items of a repeated field listed in full; longer lists show the first and the last. */
+const LIST_ITEMS = 3;
+
+function protoValue(v: unknown): string {
+  if (typeof v === 'string') return shown(v);
+  if (typeof v === 'number') return v === Number.MAX_VALUE || v === 2147483647 ? '' : String(v);
+  return String(v);
+}
+
+/** Message fields as name=value pairs, nested messages as dotted paths ("contract.symbol"). */
+function flattenProto(value: unknown, prefix: string, out: Fields): Fields {
+  if (Array.isArray(value)) {
+    if (value.length > LIST_ITEMS) {
+      out.push([prefix, `${value.length} items`]);
+      flattenProto(value[0], `${prefix}[0]`, out);
+      flattenProto(value[value.length - 1], `${prefix}[${value.length - 1}]`, out);
+    } else {
+      value.forEach((item, i) => flattenProto(item, `${prefix}[${i}]`, out));
+    }
+  } else if (value !== null && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) flattenProto(v, prefix ? `${prefix}.${k}` : k, out);
+  } else {
+    out.push([prefix, protoValue(value)]);
+  }
+  return out;
+}
+
+/** Bytes on the wire: length prefix, message id and the encoded message. */
+function protoBytes(dir: Direction, msgId: number, message: Record<string, unknown> | undefined, json: string): number {
+  const name = dir === 'in' ? protoMessageOf(msgId) : REQUEST_MESSAGES.get(msgId);
+  if (name && message) {
+    try {
+      return 8 + encodeProto(name, message as never).length;
+    } catch {
+      // not a message of that type: fall back to the JSON size
+    }
+  }
+  return 8 + Buffer.byteLength(json, 'utf8');
+}
+
+function decodeProtoTokens(dir: Direction, tokens: string[], raw: string): DecodedFrame {
+  const msgId = Number(tokens[0]) - PROTOBUF_MSG_ID;
+  const name = messageName(dir, msgId) ?? `msg ${msgId}`;
+  const json = tokens.slice(1).join('\0');
+  let message: Record<string, unknown> | undefined;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) message = parsed as Record<string, unknown>;
+  } catch {
+    // shown as unnamed fields below
+  }
+  const fields = message ? flattenProto(message, '', []) : addUnnamed([], tokens, 1);
+  const idValue = message ? (message.reqId ?? message.orderId ?? message.id) : undefined;
+  const reqId = typeof idValue === 'number' ? String(idValue) : undefined;
+  const code = name === 'error' ? Number(message?.errorCode) : NaN;
+  const err = dir === 'in' && Number.isFinite(code) && isErrorCode(code) && !isScannerCancelAck(code, String(message?.errorMsg ?? ''));
+  const bytes = protoBytes(dir, msgId, message, json);
+  const id = String(msgId);
+  return reqId ? { msgId: id, name, reqId, fields, bytes, err, raw } : { msgId: id, name, fields, bytes, err, raw };
 }
 
 function fieldValue(fields: Fields, name: string): string | undefined {

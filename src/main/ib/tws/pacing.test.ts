@@ -1,18 +1,23 @@
 // IB's per-request pacing rules: which frames they apply to, their keys (read from encoded
 // frames), and the sliding windows the send queue checks at write time.
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import * as encoder from './encoder.ts';
 import { PaceWindows, pacesOf, type Pace } from './pacing.ts';
+import * as proto from './protoEncoder.ts';
 import type { Contract } from './types.ts';
 
 const SV = 193;
 const aapl: Contract = { conId: 265598, symbol: 'AAPL', secType: 'STK', exchange: 'SMART', currency: 'USD' };
 
+type HistOver = { reqId?: number; contract?: Contract; end?: string; duration?: string; bar?: string; what?: string; rth?: number; format?: number; live?: boolean };
+
+/** The form reqHistoricalData frames take in a test: text (up to 207) or protobuf (208+). */
+let form: 'text' | 'protobuf' = 'text';
+
 /** Pacing rules of a reqHistoricalData frame. */
-function hist(over: { reqId?: number; contract?: Contract; end?: string; duration?: string; bar?: string; what?: string; rth?: number; format?: number; live?: boolean } = {}): readonly Pace[] {
-  const tokens = encoder.reqHistoricalData(
-    SV,
+function hist(over: HistOver = {}): readonly Pace[] {
+  const args = [
     over.reqId ?? 1,
     over.contract ?? aapl,
     over.end ?? '',
@@ -22,8 +27,8 @@ function hist(over: { reqId?: number; contract?: Contract; end?: string; duratio
     over.rth ?? 1,
     over.format ?? 2,
     over.live ?? false,
-  );
-  return pacesOf(tokens)!;
+  ] as const;
+  return pacesOf(form === 'text' ? encoder.reqHistoricalData(SV, ...args) : proto.reqHistoricalData(...args))!;
 }
 
 const keys = (paces: readonly Pace[]): string[] => paces.map((p) => p.key);
@@ -31,6 +36,13 @@ const keys = (paces: readonly Pace[]): string[] => paces.map((p) => p.key);
 describe('pacesOf', () => {
   it('symbol search: one per second', () => {
     expect(pacesOf(encoder.reqMatchingSymbols(SV, 7, 'AA'))).toEqual([{ key: 'symbols', max: 1, windowMs: 1000, weight: 1 }]);
+    expect(pacesOf(proto.reqMatchingSymbols(7, 'AA'))).toEqual([{ key: 'symbols', max: 1, windowMs: 1000, weight: 1 }]);
+  });
+});
+
+describe.each(['text', 'protobuf'] as const)('pacesOf: historical data (%s)', (f) => {
+  beforeEach(() => {
+    form = f;
   });
 
   it('historical data: identical within 15 s, 5 per contract / exchange / tick type in 2 s, 60 in 10 min', () => {
@@ -61,11 +73,18 @@ describe('pacesOf', () => {
     expect(hist({ what: 'BID_ASK' }).map((p) => p.weight)).toEqual([1, 2, 2]);
   });
 
-  it('no rules for other messages', () => {
+  it('three rules', () => {
+    expect(keys(hist())).toHaveLength(3);
+  });
+});
+
+describe('pacesOf: other messages', () => {
+  it('no rules', () => {
     expect(pacesOf(encoder.reqMktData(SV, 1, aapl, '', false, false))).toBeUndefined();
     expect(pacesOf(encoder.cancelHistoricalData(SV, 1))).toBeUndefined();
     expect(pacesOf(encoder.reqContractDetails(SV, 1, aapl))).toBeUndefined();
-    expect(keys(hist())).toHaveLength(3);
+    expect(pacesOf(proto.reqMktData(1, aapl, '', false, false))).toBeUndefined();
+    expect(pacesOf(proto.cancelHistoricalData(1))).toBeUndefined();
   });
 });
 

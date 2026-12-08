@@ -8,6 +8,13 @@ official Java API, which is distributed under the MIT License reproduced below.
 
 No code of @stoqey/ib is loaded at runtime by this client.
 
+The protobuf messages (server versions 201..228, `protoSchema.ts`) and the text format changes of
+server versions 194..228 follow Interactive Brokers' TWS API 10.53, which IB distributes under its
+own API license. Only the interface was taken from it: message ids, server version numbers, and
+the messages' field numbers, names and types. No source code, generated code or comments of IB's
+API are copied into this directory; the codec (`proto.ts`), encoder and decoder are written for
+Tape.
+
 ---
 
 The MIT License (MIT)

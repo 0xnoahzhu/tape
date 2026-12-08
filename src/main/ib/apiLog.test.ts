@@ -149,6 +149,16 @@ describe('API log', () => {
     expect(tick.fields.map(([k]) => k)).not.toContain('status');
   });
 
+  it('annotates protobuf openOrder entries too (server version 201+)', async () => {
+    const { log, fire } = await setup();
+    const json = JSON.stringify({ orderId: 4012, contract: { symbol: 'AAPL' }, order: { action: 'BUY' }, orderState: { status: 'Submitted' } });
+    fire('received', ['205', json], `205\0${json}\0`);
+    fire('openOrder', 4012, {}, {}, { status: 'Submitted' });
+    const [order] = log.getEntries();
+    expect(order).toMatchObject({ msgId: '5', name: 'openOrder', reqId: '4012' });
+    expect(order.fields.at(-1)).toEqual(['status', 'Submitted']);
+  });
+
   it('marks IB’s answers to what-if requests with their estimate, so they do not read like orders', async () => {
     const { log, receive, fire } = await setup();
     receive(OPEN_ORDER);

@@ -7,6 +7,7 @@
 //                       BID_ASK counts twice (IB "Historical Data Limitations")
 
 import type { Token } from './encoder.ts';
+import { isProtoFrame, outMsgId, type OutFrame } from './frames.ts';
 import { OUT_MSG_ID } from './messageIds.ts';
 
 /** At most `max` frames with this key in any `windowMs`; a frame counts `weight` times. */
@@ -36,13 +37,26 @@ function historicalPaces(tokens: readonly Token[]): Pace[] {
   ];
 }
 
+/** The same rules for the protobuf form: the contract, then the query fields IB compares. */
+function historicalProtoPaces(value: Record<string, unknown>): Pace[] {
+  const contract = JSON.stringify(value.contract ?? {});
+  const whatToShow = String(value.whatToShow ?? '');
+  const query = [value.endDateTime, value.barSizeSetting, value.duration, value.useRTH, whatToShow].map((v) => String(v ?? '')).join('\0');
+  const weight = whatToShow === 'BID_ASK' ? 2 : 1;
+  return [
+    { key: `hist=${contract}\0${query}`, max: 1, windowMs: 15_000, weight: 1 },
+    { key: `hist:${contract}\0${whatToShow}`, max: 5, windowMs: 2000, weight },
+    { key: 'hist', max: 60, windowMs: 600_000, weight },
+  ];
+}
+
 /** Pacing rules of an encoded frame (undefined: none beyond the message rate). */
-export function pacesOf(tokens: readonly Token[]): readonly Pace[] | undefined {
-  switch (Number(tokens[0])) {
+export function pacesOf(frame: OutFrame): readonly Pace[] | undefined {
+  switch (outMsgId(frame)) {
     case OUT_MSG_ID.REQ_MATCHING_SYMBOLS:
       return [SYMBOL_SEARCH];
     case OUT_MSG_ID.REQ_HISTORICAL_DATA:
-      return historicalPaces(tokens);
+      return isProtoFrame(frame) ? historicalProtoPaces(frame.value as Record<string, unknown>) : historicalPaces(frame);
     default:
       return undefined;
   }

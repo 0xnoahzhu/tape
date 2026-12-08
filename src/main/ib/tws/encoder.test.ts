@@ -9,14 +9,18 @@ import { describe, expect, it } from 'vitest';
 import * as conditions from './conditions.ts';
 import * as encoder from './encoder.ts';
 import { TwsEncodeError } from './errors.ts';
-import { MAX_SERVER_VERSION, MIN_SERVER_VERSION } from './messageIds.ts';
+import { MIN_SERVER_VER, MIN_SERVER_VERSION } from './messageIds.ts';
 import type { Contract, Order, OrderCondition } from './types.ts';
 import { loadStoqey, type StoqeyEncodeResult } from './__fixtures__/stoqeyRef.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const stoqey = loadStoqey();
-const VERSIONS = Array.from({ length: MAX_SERVER_VERSION - MIN_SERVER_VERSION + 1 }, (_, i) => MIN_SERVER_VERSION + i);
+/** @stoqey/ib speaks up to server version 193. */
+const STOQEY_MAX = 193;
+/** The last version where every request is text (from 201 they move to protobuf one by one). */
+const LAST_TEXT_ONLY = MIN_SERVER_VER.PROTOBUF - 1;
+const VERSIONS = Array.from({ length: LAST_TEXT_ONLY - MIN_SERVER_VERSION + 1 }, (_, i) => MIN_SERVER_VERSION + i);
 
 // ---------------------------------------------------------------------------
 // Inputs
@@ -365,26 +369,28 @@ describe('encoder helpers', () => {
   });
 });
 
-// Test names are kept stable: the stored snapshots (server versions 176 and 193) are asserted
-// on every run, while the comparison with @stoqey/ib only runs when it is installed.
+// Test names are kept stable: the stored snapshots (server versions 176, 193 and 200) are
+// asserted on every run, while the comparison with @stoqey/ib (176..193) only runs when it is
+// installed.
 describe('encoder vs @stoqey/ib (all server versions 176..193)', () => {
   const ours = orders(conditions);
   const theirs = stoqey ? orders(stoqey.lib as ConditionSet) : ours;
 
   for (const sv of VERSIONS) {
-    const snapshot = sv === MIN_SERVER_VERSION || sv === MAX_SERVER_VERSION;
+    const snapshot = sv === MIN_SERVER_VERSION || sv === STOQEY_MAX || sv === LAST_TEXT_ONLY;
+    const compare = stoqey && sv <= STOQEY_MAX;
     describe(`server version ${sv}`, () => {
       for (const c of requestCases()) {
-        it.skipIf(!stoqey && !snapshot)(c.name, () => {
+        it.skipIf(!compare && !snapshot)(c.name, () => {
           const actual = encodeMine(sv, c.method, c.mineArgs ?? c.args);
-          if (stoqey) expect(actual).toStrictEqual(stoqey.encode(sv, (enc) => enc[c.method](...c.args)));
+          if (compare) expect(actual).toStrictEqual(stoqey.encode(sv, (enc) => enc[c.method](...c.args)));
           if (snapshot) expect(actual).toMatchSnapshot();
         });
       }
       for (const name of Object.keys(ours)) {
-        it.skipIf(!stoqey && !snapshot)(`placeOrder ${name}`, () => {
+        it.skipIf(!compare && !snapshot)(`placeOrder ${name}`, () => {
           const actual = encodeMine(sv, 'placeOrder', [1001, ours[name].contract, ours[name].order]);
-          if (stoqey) expect(actual).toStrictEqual(stoqey.encode(sv, (enc) => enc.placeOrder(1001, theirs[name].contract, theirs[name].order)));
+          if (compare) expect(actual).toStrictEqual(stoqey.encode(sv, (enc) => enc.placeOrder(1001, theirs[name].contract, theirs[name].order)));
           if (snapshot) expect(actual).toMatchSnapshot();
         });
       }
@@ -398,5 +404,32 @@ describe('encoder vs @stoqey/ib (all server versions 176..193)', () => {
     expect(a.map((x) => ({ ...x, strValue: (x as { strValue?: string }).strValue }))).toStrictEqual(
       b.map((x) => ({ ...x, strValue: (x as { strValue?: string }).strValue })),
     );
+  });
+});
+
+describe('encoder: server versions 194..228', () => {
+  const lmt: Order = { action: 'BUY', orderType: 'LMT', totalQuantity: 1, lmtPrice: 1, tif: 'DAY', transmit: true };
+
+  it('199: placeOrder ends with imbalanceOnly, refused before', () => {
+    expect(encoder.placeOrder(199, 1, stk, { ...lmt, imbalanceOnly: true }).at(-1)).toBe(1);
+    expect(encoder.placeOrder(198, 1, stk, lmt).length + 1).toBe(encoder.placeOrder(199, 1, stk, lmt).length);
+    expect(() => encoder.placeOrder(198, 1, stk, { ...lmt, imbalanceOnly: true })).toThrow(TwsEncodeError);
+  });
+
+  it('200: reqExecutions ends with lastNDays (unset) and no specific dates', () => {
+    expect(encoder.reqExecutions(200, 9, {}).slice(-2)).toEqual([2147483647, 0]);
+    expect(encoder.reqExecutions(199, 9, {}).length).toBe(encoder.reqExecutions(200, 9, {}).length - 2);
+  });
+
+  it('refuses Early session orders below 228 (includeEarly exists only in protobuf)', () => {
+    for (const order of [{ ...lmt, includeEarly: true }, { ...lmt, conditionsIncludeEarly: true }]) {
+      expect(() => encoder.checkOrder(227, 7, order)).toThrow(/Early session/);
+      expect(() => encoder.checkOrder(228, 7, order)).not.toThrow();
+    }
+    try {
+      encoder.checkOrder(200, 7, { ...lmt, includeEarly: true });
+    } catch (err) {
+      expect([(err as TwsEncodeError).code, (err as TwsEncodeError).reqId]).toEqual([503, 7]);
+    }
   });
 });

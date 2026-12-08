@@ -8,10 +8,11 @@ import { numericEnum } from './enums.ts';
 /** Lowest server version accepted. Older servers are rejected during the handshake. */
 export const MIN_SERVER_VERSION = 176;
 /**
- * Highest server version requested ("v176..193"). 193 is the last plain-text protocol
- * version this client implements (server versions 201+ switch messages to protobuf).
+ * Highest server version requested ("v176..228"): TWS API 10.53, whose Early session flag
+ * (includeEarly) exists only in protobuf orders. From 201 on, frames carry their message id as
+ * a 4-byte integer and messages move to protobuf one group at a time (PROTOBUF_SINCE).
  */
-export const MAX_SERVER_VERSION = 193;
+export const MAX_SERVER_VERSION = 228;
 
 /** Aliases with @stoqey/ib's names. */
 export const MIN_SERVER_VER_SUPPORTED = MIN_SERVER_VERSION;
@@ -40,7 +41,45 @@ export const MIN_SERVER_VER = Object.freeze({
   PERM_ID_AS_LONG: 191,
   CME_TAGGING_FIELDS: 192,
   CME_TAGGING_FIELDS_IN_OPEN_ORDER: 193,
+  ERROR_TIME: 194,
+  FULL_ORDER_PREVIEW_FIELDS: 195,
+  HISTORICAL_DATA_END: 196,
+  CURRENT_TIME_IN_MILLIS: 197,
+  SUBMITTER: 198,
+  IMBALANCE_ONLY: 199,
+  PARAMETRIZED_DAYS_OF_EXECUTIONS: 200,
+  PROTOBUF: 201,
+  ZERO_STRIKE: 202,
+  PROTOBUF_PLACE_ORDER: 203,
+  PROTOBUF_COMPLETED_ORDER: 204,
+  PROTOBUF_CONTRACT_DATA: 205,
+  PROTOBUF_MARKET_DATA: 206,
+  PROTOBUF_ACCOUNTS_POSITIONS: 207,
+  PROTOBUF_HISTORICAL_DATA: 208,
+  PROTOBUF_NEWS_DATA: 209,
+  PROTOBUF_SCAN_DATA: 210,
+  PROTOBUF_REST_MESSAGES_1: 211,
+  PROTOBUF_REST_MESSAGES_2: 212,
+  PROTOBUF_REST_MESSAGES_3: 213,
+  ADD_Z_SUFFIX_TO_UTC_DATE_TIME: 214,
+  CANCEL_CONTRACT_DATA: 215,
+  ADDITIONAL_ORDER_PARAMS_1: 216,
+  ADDITIONAL_ORDER_PARAMS_2: 217,
+  ATTACHED_ORDERS: 218,
+  CONFIG: 219,
+  MARKET_DATA_VOLUMES_IN_SHARES: 220,
+  UPDATE_CONFIG: 221,
+  FRACTIONAL_LAST_SIZE: 222,
+  HEDGE_MAX_SIZE: 223,
+  USE_PRECISION_FROM_SEC_DEF: 224,
+  ODD_LOT_BID_ASK_QUOTES: 225,
+  COND_ORDER_WITH_OVERNIGHT_PARAM: 226,
+  COMBO_IMPLIED_BID_ASK: 227,
+  EARLY_SESSION: 228,
 } as const);
+
+/** Protobuf frames carry their message id plus this offset. */
+export const PROTOBUF_MSG_ID = 200;
 
 const IN_MSG = {
   UNDEFINED: -1,
@@ -126,6 +165,10 @@ const IN_MSG = {
   WSH_EVENT_DATA: 105,
   HISTORICAL_SCHEDULE: 106,
   USER_INFO: 107,
+  HISTORICAL_DATA_END: 108,
+  CURRENT_TIME_IN_MILLIS: 109,
+  CONFIG_RESPONSE: 110,
+  UPDATE_CONFIG_RESPONSE: 111,
 } as const;
 
 /** Incoming message ids (first field of every frame received from TWS / IB Gateway). */
@@ -213,8 +256,90 @@ const OUT_MSG = {
   REQ_WSH_EVENT_DATA: 102,
   CANCEL_WSH_EVENT_DATA: 103,
   REQ_USER_INFO: 104,
+  REQ_CURRENT_TIME_IN_MILLIS: 105,
+  CANCEL_CONTRACT_DATA: 106,
+  CANCEL_HISTORICAL_TICKS: 107,
+  REQ_CONFIG: 108,
+  UPDATE_CONFIG: 109,
 } as const;
 
 /** Outgoing message ids (first field of every frame sent to TWS / IB Gateway). */
 export const OUT_MSG_ID = numericEnum(OUT_MSG);
 export type OUT_MSG_ID = (typeof OUT_MSG)[keyof typeof OUT_MSG];
+
+const V = MIN_SERVER_VER;
+const O = OUT_MSG;
+
+/** The server version from which IB takes each request as protobuf (EClient's choice of form). */
+export const PROTOBUF_SINCE: ReadonlyMap<number, number> = new Map<number, number>([
+  [O.REQ_EXECUTIONS, V.PROTOBUF],
+  ...[O.PLACE_ORDER, O.CANCEL_ORDER, O.REQ_GLOBAL_CANCEL].map((id) => [id, V.PROTOBUF_PLACE_ORDER] as const),
+  ...[O.REQ_ALL_OPEN_ORDERS, O.REQ_AUTO_OPEN_ORDERS, O.REQ_OPEN_ORDERS, O.REQ_COMPLETED_ORDERS].map((id) => [id, V.PROTOBUF_COMPLETED_ORDER] as const),
+  [O.REQ_CONTRACT_DATA, V.PROTOBUF_CONTRACT_DATA],
+  ...[O.REQ_MKT_DATA, O.CANCEL_MKT_DATA, O.REQ_MKT_DEPTH, O.CANCEL_MKT_DEPTH, O.REQ_MARKET_DATA_TYPE].map((id) => [id, V.PROTOBUF_MARKET_DATA] as const),
+  ...[
+    O.REQ_ACCOUNT_DATA,
+    O.REQ_MANAGED_ACCTS,
+    O.REQ_POSITIONS,
+    O.CANCEL_POSITIONS,
+    O.REQ_ACCOUNT_SUMMARY,
+    O.CANCEL_ACCOUNT_SUMMARY,
+    O.REQ_POSITIONS_MULTI,
+    O.CANCEL_POSITIONS_MULTI,
+    O.REQ_ACCOUNT_UPDATES_MULTI,
+    O.CANCEL_ACCOUNT_UPDATES_MULTI,
+  ].map((id) => [id, V.PROTOBUF_ACCOUNTS_POSITIONS] as const),
+  ...[
+    O.REQ_HISTORICAL_DATA,
+    O.CANCEL_HISTORICAL_DATA,
+    O.REQ_REAL_TIME_BARS,
+    O.CANCEL_REAL_TIME_BARS,
+    O.REQ_HEAD_TIMESTAMP,
+    O.CANCEL_HEAD_TIMESTAMP,
+    O.REQ_HISTOGRAM_DATA,
+    O.CANCEL_HISTOGRAM_DATA,
+    O.REQ_HISTORICAL_TICKS,
+    O.REQ_TICK_BY_TICK_DATA,
+    O.CANCEL_TICK_BY_TICK_DATA,
+  ].map((id) => [id, V.PROTOBUF_HISTORICAL_DATA] as const),
+  ...[
+    O.REQ_NEWS_BULLETINS,
+    O.CANCEL_NEWS_BULLETINS,
+    O.REQ_NEWS_ARTICLE,
+    O.REQ_NEWS_PROVIDERS,
+    O.REQ_HISTORICAL_NEWS,
+    O.REQ_WSH_META_DATA,
+    O.CANCEL_WSH_META_DATA,
+    O.REQ_WSH_EVENT_DATA,
+    O.CANCEL_WSH_EVENT_DATA,
+  ].map((id) => [id, V.PROTOBUF_NEWS_DATA] as const),
+  ...[O.REQ_SCANNER_PARAMETERS, O.REQ_SCANNER_SUBSCRIPTION, O.CANCEL_SCANNER_SUBSCRIPTION, O.REQ_PNL, O.CANCEL_PNL, O.REQ_PNL_SINGLE, O.CANCEL_PNL_SINGLE].map(
+    (id) => [id, V.PROTOBUF_SCAN_DATA] as const,
+  ),
+  ...[O.REQ_FA, O.REPLACE_FA, O.EXERCISE_OPTIONS, O.REQ_CALC_IMPLIED_VOLAT, O.CANCEL_CALC_IMPLIED_VOLAT, O.REQ_CALC_OPTION_PRICE, O.CANCEL_CALC_OPTION_PRICE].map(
+    (id) => [id, V.PROTOBUF_REST_MESSAGES_1] as const,
+  ),
+  ...[O.REQ_SEC_DEF_OPT_PARAMS, O.REQ_SOFT_DOLLAR_TIERS, O.REQ_FAMILY_CODES, O.REQ_MATCHING_SYMBOLS, O.REQ_SMART_COMPONENTS, O.REQ_MARKET_RULE, O.REQ_USER_INFO].map(
+    (id) => [id, V.PROTOBUF_REST_MESSAGES_2] as const,
+  ),
+  ...[
+    O.REQ_IDS,
+    O.REQ_CURRENT_TIME,
+    O.REQ_CURRENT_TIME_IN_MILLIS,
+    O.START_API,
+    O.SET_SERVER_LOGLEVEL,
+    O.VERIFY_REQUEST,
+    O.VERIFY_MESSAGE,
+    O.QUERY_DISPLAY_GROUPS,
+    O.SUBSCRIBE_TO_GROUP_EVENTS,
+    O.UPDATE_DISPLAY_GROUP,
+    O.UNSUBSCRIBE_FROM_GROUP_EVENTS,
+    O.REQ_MKT_DEPTH_EXCHANGES,
+  ].map((id) => [id, V.PROTOBUF_REST_MESSAGES_3] as const),
+]);
+
+/** Whether a request goes out as protobuf on a server version. */
+export const usesProtobuf = (serverVersion: number, outMsgId: number): boolean => serverVersion >= (PROTOBUF_SINCE.get(outMsgId) ?? Infinity);
+
+/** From this server version every frame carries its message id as a 4-byte integer. */
+export const usesBinaryMsgId = (serverVersion: number): boolean => serverVersion >= MIN_SERVER_VER.PROTOBUF;
