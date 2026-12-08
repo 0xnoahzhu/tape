@@ -84,6 +84,8 @@ const m = createMessages({
 });
 
 let mainWindow: BrowserWindow | null = null;
+/** A main window is being replaced (replaceMainWindow): the old one is closing. */
+let replacingWindow = false;
 
 const ctx = {
   // Development builds only, ignored when packaged (like TAPE_FAKE_BIOMETRICS).
@@ -104,6 +106,17 @@ const ctx = {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
+  },
+  replaceMainWindow() {
+    const old = ctx.getMainWindow();
+    if (!old || replacingWindow) return;
+    replacingWindow = true;
+    // Closed first, then opened: quote subscriptions are held for one renderer at a time (rendererReset.ts).
+    old.once('closed', () => {
+      replacingWindow = false;
+      createWindow('settings');
+    });
+    old.close();
   },
 } as MainContext;
 
@@ -349,9 +362,12 @@ function visibleSavedBounds() {
   return onScreen ? saved : { width, height, maximized: saved.maximized };
 }
 
-function createWindow(): BrowserWindow {
+/** The main window; `open` 'settings' opens it on Settings › General (after replaceMainWindow). */
+function createWindow(open?: 'settings'): BrowserWindow {
   const saved = visibleSavedBounds();
+  const look = ctx.appearance.windowOptions();
   const win = new BrowserWindow({
+    ...look,
     width: saved?.width ?? 1440,
     height: saved?.height ?? 900,
     ...(saved?.x != null && saved?.y != null ? { x: saved.x, y: saved.y } : {}),
@@ -375,7 +391,7 @@ function createWindow(): BrowserWindow {
     },
   });
   mainWindow = win;
-  ctx.appearance.attach(win);
+  ctx.appearance.attach(win, look.transparent === true);
   if (saved?.maximized) win.maximize();
 
   win.once('ready-to-show', () => win.show());
@@ -402,10 +418,13 @@ function createWindow(): BrowserWindow {
     if (url !== win.webContents.getURL()) e.preventDefault();
   });
 
+  const query: Record<string, string> = open ? { open } : {};
   if (isDev) {
-    void win.loadURL(process.env.VITE_DEV_SERVER_URL!);
+    const url = new URL(process.env.VITE_DEV_SERVER_URL!);
+    for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+    void win.loadURL(url.toString());
   } else {
-    void win.loadFile(join(here, '../renderer/index.html'));
+    void win.loadFile(join(here, '../renderer/index.html'), { query });
   }
   return win;
 }
@@ -459,6 +478,7 @@ app.whenReady().then(async () => {
   refreshBiometrics();
   ctx.updater.start();
   app.on('activate', () => {
+    if (replacingWindow) return;
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
     else ctx.showMainWindow();
   });

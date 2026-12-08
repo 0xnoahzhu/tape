@@ -10,7 +10,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, nativeImage, nativeTheme, type BrowserWindow, type NativeImage } from 'electron';
+import { app, nativeImage, nativeTheme, type BrowserWindow, type BrowserWindowConstructorOptions, type NativeImage } from 'electron';
 import type { UiStyle } from '@shared/types';
 import type { Appearance, MainContext } from './context';
 import { finderIconFor } from './finderIcon';
@@ -30,6 +30,28 @@ export function windowLook(platform: NodeJS.Platform, dark: boolean, style: UiSt
   if (style === 'glass' && platform === 'darwin') return { background: '#00000000', vibrancy: 'under-window' };
   if (style === 'glass') return { background: dark ? GLASS_BACKGROUND.dark : GLASS_BACKGROUND.light, vibrancy: null };
   return { background: dark ? BACKGROUND.dark : BACKGROUND.light, vibrancy: null };
+}
+
+/**
+ * Whether the style needs a window created transparent (glass on macOS). A window created opaque and
+ * cleared afterwards (setBackgroundColor('#00000000')) is still composited as opaque: its old frames
+ * are never cleared, so earlier pages and charts showed through the see-through panels and gaps.
+ * Transparency is fixed when a window is created, so switching to or from glass replaces the window
+ * (MainContext.replaceMainWindow).
+ */
+export function isClearWindow(platform: NodeJS.Platform, style: UiStyle): boolean {
+  return platform === 'darwin' && style === 'glass';
+}
+
+/** The look part of a new window's options. A clear window keeps the native shadow transparent windows drop. */
+export function windowOptions(
+  platform: NodeJS.Platform,
+  dark: boolean,
+  style: UiStyle,
+): Pick<BrowserWindowConstructorOptions, 'backgroundColor' | 'transparent' | 'hasShadow' | 'vibrancy'> {
+  const look = windowLook(platform, dark, style);
+  if (!isClearWindow(platform, style)) return { backgroundColor: look.background };
+  return { backgroundColor: look.background, transparent: true, hasShadow: true, vibrancy: 'under-window' };
 }
 
 let iconDirCache: string | null = null;
@@ -77,6 +99,8 @@ export function iconImage(dark: boolean, use: IconUse): NativeImage | null {
 
 export function createAppearance(ctx: MainContext): Appearance {
   const windows = new Set<BrowserWindow>();
+  /** The windows created transparent (windowOptions). */
+  const clearWindows = new WeakSet<BrowserWindow>();
   /** The resolved theme the icon and backgrounds were last updated for. */
   let applied: boolean | null = null;
   /** The style the windows were last styled for. */
@@ -110,11 +134,16 @@ export function createAppearance(ctx: MainContext): Appearance {
   function styleWindow(win: BrowserWindow, dark: boolean): void {
     if (win.isDestroyed()) return;
     const look = windowLook(process.platform, dark, style());
-    win.setBackgroundColor(look.background);
     if (process.platform === 'darwin') {
+      const clear = clearWindows.has(win);
+      // The wrong kind of window for the style: a new one replaces it.
+      if (clear !== isClearWindow(process.platform, style())) return ctx.replaceMainWindow();
+      // A clear window keeps the background it was created with (setting one again can undo its transparency).
+      if (!clear) win.setBackgroundColor(look.background);
       win.setVibrancy(look.vibrancy);
       return;
     }
+    win.setBackgroundColor(look.background);
     // Native window controls drawn over the top bar (titleBarOverlay) follow the panel colors.
     try {
       win.setTitleBarOverlay(titleBarOverlay(dark, locked, style()));
@@ -162,8 +191,10 @@ export function createAppearance(ctx: MainContext): Appearance {
 
   return {
     isDark,
-    attach(win) {
+    windowOptions: () => windowOptions(process.platform, isDark(), style()),
+    attach(win, clear = false) {
       windows.add(win);
+      if (clear) clearWindows.add(win);
       win.once('closed', () => windows.delete(win));
       styleWindow(win, isDark());
     },

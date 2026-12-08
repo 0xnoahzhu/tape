@@ -275,7 +275,8 @@ already recorded are still written).
 
 **General** — dark, light or system theme (the dock / window icon follows the theme, and on macOS so does
 Tape's icon in Finder), an **appearance**: *Solid* (opaque, square panels; the default) or *Glass* (rounded,
-translucent panels floating over the window; on macOS the desktop shows through), red-up / green-down (CN) or green-up / red-down (US) color convention (a new
+translucent panels floating over the window; on macOS the desktop shows through, and switching to or from
+Glass reopens the window on this page), red-up / green-down (CN) or green-up / red-down (US) color convention (a new
 profile starts with CN in Chinese and US otherwise), a **color-blind mode**: *Red–green* keeps red and
 green but sets them further apart (a teal-leaning green; for color weakness), *Blue–orange* shows blue in
 green's place and orange in red's (for red–green color blindness); both keep the convention and draw up

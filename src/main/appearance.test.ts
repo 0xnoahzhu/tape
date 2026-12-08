@@ -46,7 +46,7 @@ vi.mock('electron', async () => {
 });
 
 const { nativeTheme } = await import('electron');
-const { createAppearance, titleBarOverlay, windowLook } = await import('./appearance');
+const { createAppearance, titleBarOverlay, windowLook, windowOptions } = await import('./appearance');
 
 type Listener = (next: Settings, prev: Settings) => void;
 
@@ -54,8 +54,10 @@ function setup(theme: Settings['appearance']['theme']) {
   let settings: Settings = { ...defaultSettings(), appearance: { ...defaultSettings().appearance, theme } };
   const listeners: Listener[] = [];
   const events: TapeEvent[] = [];
+  const replaceMainWindow = vi.fn();
   const ctx = {
     emit: (e: TapeEvent) => events.push(e),
+    replaceMainWindow,
     store: {
       getSettings: () => settings,
       onSettingsChanged: (l: Listener) => listeners.push(l),
@@ -73,7 +75,7 @@ function setup(theme: Settings['appearance']['theme']) {
     listeners.forEach((l) => l(settings, prev));
   };
   const win = { isDestroyed: () => false, once: vi.fn(), setBackgroundColor: vi.fn(), setIcon: vi.fn(), setVibrancy: vi.fn(), setTitleBarOverlay: vi.fn() };
-  return { appearance, events, update, setStyle, win };
+  return { appearance, events, update, setStyle, win, replaceMainWindow };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -115,20 +117,41 @@ describe('Appearance', () => {
     expect(win.setIcon).not.toHaveBeenCalled();
   });
 
-  it('glass on macOS: a clear window over the vibrancy material, back to opaque for solid', async () => {
+  it('glass on macOS: a window created transparent over the vibrancy material', () => {
+    expect(windowOptions('darwin', true, 'glass')).toEqual({ backgroundColor: '#00000000', transparent: true, hasShadow: true, vibrancy: 'under-window' });
+    expect(windowOptions('darwin', true, 'solid')).toEqual({ backgroundColor: '#15181A' });
+    // Elsewhere glass stays an opaque window under the page's backdrop.
+    expect(windowOptions('win32', true, 'glass')).toEqual({ backgroundColor: windowLook('win32', true, 'glass').background });
+  });
+
+  it('glass on macOS: a clear window keeps its background; a theme change only sets the material', async () => {
     Object.defineProperty(process, 'platform', { value: 'darwin' });
-    const { appearance, setStyle, win } = setup('dark');
+    const { appearance, update, setStyle, win, replaceMainWindow } = setup('dark');
+    setStyle('glass');
+    await flush();
+    appearance.attach(win as never, true);
+    expect(win.setVibrancy).toHaveBeenLastCalledWith('under-window');
+    update('light');
+    expect(win.setBackgroundColor).not.toHaveBeenCalled();
+    expect(win.setVibrancy).toHaveBeenLastCalledWith('under-window');
+    expect(replaceMainWindow).not.toHaveBeenCalled();
+    // Back to solid: the transparent window is replaced by an opaque one.
+    setStyle('solid');
+    expect(replaceMainWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('glass on macOS: an opaque window is replaced, not cleared', async () => {
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    const { appearance, setStyle, win, replaceMainWindow } = setup('dark');
     await flush();
     appearance.attach(win as never);
-    expect(win.setVibrancy).toHaveBeenLastCalledWith(null);
-    setStyle('glass');
-    expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#00000000');
-    expect(win.setVibrancy).toHaveBeenLastCalledWith('under-window');
-    // The style alone does not change the dock icon.
-    expect(fake.dockIcons).toEqual(['icon-dark.png']);
-    setStyle('solid');
     expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#15181A');
     expect(win.setVibrancy).toHaveBeenLastCalledWith(null);
+    setStyle('glass');
+    expect(replaceMainWindow).toHaveBeenCalledTimes(1);
+    expect(win.setBackgroundColor).not.toHaveBeenCalledWith('#00000000');
+    // The style alone does not change the dock icon.
+    expect(fake.dockIcons).toEqual(['icon-dark.png']);
   });
 
   it('glass on Windows: an opaque window and caption buttons in the glass panel color', async () => {

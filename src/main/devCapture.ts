@@ -52,6 +52,8 @@ export function setupDevCapture(win: BrowserWindow): void {
     // it Chromium reports buttons 0, so pointer capture never holds and moves are hovers.
     let held = false;
     for (const step of steps) {
+      // Replaced (an appearance change, MainContext.replaceMainWindow): the new window runs the steps.
+      if (win.isDestroyed()) return;
       try {
         if (step.width && step.height) win.setContentSize(step.width, step.height);
         // Focus events (inputs, dropdowns) only fire in a focused window.

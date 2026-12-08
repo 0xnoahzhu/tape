@@ -24,6 +24,13 @@ import { trackScrollbarHover } from './ui/scrollbarHover';
   portfolio: usePortfolioUi,
 };
 
+// A window that replaced the last one for an appearance change (main: replaceMainWindow) opens where
+// the change was made, Settings › General; a reload after that opens as usual.
+if (new URLSearchParams(location.search).get('open') === 'settings') {
+  useStore.getState().openSettings('view');
+  history.replaceState(null, '', location.pathname);
+}
+
 // Per-device keys of features that are gone (the Portfolio dashboard's layout).
 removeRetiredKeys();
 

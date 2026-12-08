@@ -4,7 +4,7 @@
 // must not call other services from inside their factory: the context is filled in
 // sequence by index.ts, so cross-service access happens lazily (at call/event time).
 
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow, BrowserWindowConstructorOptions } from 'electron';
 import type { IBApi } from './ib/tws';
 import type { PositioningService } from './market/positioning';
 import type { TickEvent } from './market/tickMap';
@@ -401,8 +401,10 @@ export interface OrderService {
 export interface Appearance {
   /** True when the resolved theme is dark. */
   isDark(): boolean;
-  /** Applies the theme to a window (background color, icon on Windows/Linux). */
-  attach(win: BrowserWindow): void;
+  /** The look options of a new window in the current theme and style (transparent for glass on macOS). */
+  windowOptions(): Pick<BrowserWindowConstructorOptions, 'backgroundColor' | 'transparent' | 'hasShadow' | 'vibrancy'>;
+  /** Applies the theme to a window (background color, icon on Windows/Linux); `clear` when it was created transparent. */
+  attach(win: BrowserWindow, clear?: boolean): void;
   /** Windows / Linux: the caption buttons take the lock screen's background while locked. */
   setLocked(locked: boolean): void;
 }
@@ -416,6 +418,11 @@ export interface MainContext {
   getMainWindow(): BrowserWindow | null;
   /** Focuses (and restores) the main window. */
   showMainWindow(): void;
+  /**
+   * Closes the main window and opens a new one on Settings › General: switching to or from glass on
+   * macOS needs a window created with the other transparency (appearance.ts → isClearWindow).
+   */
+  replaceMainWindow(): void;
 
   store: AppStore;
   /** Persistent caches (SQLite in a worker thread; memory fallback). */
