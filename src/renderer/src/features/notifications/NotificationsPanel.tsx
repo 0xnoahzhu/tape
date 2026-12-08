@@ -43,6 +43,8 @@ function Panel() {
     <>
       <div className="no-drag" onClick={() => setBell(false)} style={{ position: 'absolute', inset: 0, zIndex: 15 }} />
       <div
+        data-glass="float"
+        data-glass-clip=""
         style={{
           position: 'absolute',
           top: 60,

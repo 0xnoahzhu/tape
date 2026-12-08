@@ -117,6 +117,8 @@ export function TopBar() {
   return (
     <div
       className="drag"
+      data-glass="bar"
+      data-glass-edge="top"
       style={{
         height: 56,
         display: 'flex',

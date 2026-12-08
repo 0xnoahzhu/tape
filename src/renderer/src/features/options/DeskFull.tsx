@@ -23,11 +23,11 @@ export function DeskFull() {
   const strategyFloating = usePanels(isFloating('strategy'));
 
   if (!model.underlying) {
-    return <div style={{ flex: 1, background: 'var(--p)', padding: '20px 24px', fontSize: 13, color: 'var(--dm)' }}>{m.notOptionable}</div>;
+    return <div data-glass="pane" style={{ flex: 1, background: 'var(--p)', padding: '20px 24px', fontSize: 13, color: 'var(--dm)' }}>{m.notOptionable}</div>;
   }
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', fontSize: 14, color: 'var(--tx)', fontFamily: 'var(--sans)' }}>
+    <div data-glass="pane" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', fontSize: 14, color: 'var(--tx)', fontFamily: 'var(--sans)' }}>
       <DeskHeader model={model} />
       <DeskTabs expiries={model.chain.expiries} selected={model.exp?.expiry} />
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>

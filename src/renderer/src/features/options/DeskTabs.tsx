@@ -19,7 +19,7 @@ export function DeskTabs({ expiries, selected }: { expiries: ChainExpiry[]; sele
   const tab = useDesk((s) => s.tab);
   const patch = useDesk((s) => s.patch);
   return (
-    <div style={{ height: 46, display: 'flex', alignItems: 'stretch', gap: 26, padding: '0 24px', background: 'var(--p)', boxShadow: 'inset 0 -1px 0 var(--ln2)', flexShrink: 0 }}>
+    <div data-glass="inner" style={{ height: 46, display: 'flex', alignItems: 'stretch', gap: 26, padding: '0 24px', background: 'var(--p)', boxShadow: 'inset 0 -1px 0 var(--ln2)', flexShrink: 0 }}>
       <TabItems
         tabs={DESK_TABS.map((k) => ({ key: k, label: m.tabs[k] }))}
         value={tab}

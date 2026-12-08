@@ -58,7 +58,7 @@ export function ChainPanel({ model, onVisible, state }: { model: DeskModel; onVi
   const hint = model.spot == null && model.rows.length ? m.noSpot : m.hint;
 
   return (
-    <div style={{ background: 'var(--p)', display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}>
+    <div data-glass="card" style={{ background: 'var(--p)', display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 20px', flexShrink: 0 }}>
         <Segmented
           options={(['key', 'quotes', 'greeks', 'value'] as const).map((k) => ({ key: k, label: m.presets[k] }))}

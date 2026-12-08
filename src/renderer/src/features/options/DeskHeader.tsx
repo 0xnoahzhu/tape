@@ -57,7 +57,7 @@ export function DeskHeader({ model }: { model: DeskModel }) {
   // In a narrow desk the error badge gives way first, then the metrics; the instrument, price and
   // change keep their width.
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 28, padding: '14px 24px', background: 'var(--p)', boxShadow: 'inset 0 -1px 0 var(--ln)', flexShrink: 0, minWidth: 0 }}>
+    <div data-glass="inner" style={{ display: 'flex', alignItems: 'center', gap: 28, padding: '14px 24px', background: 'var(--p)', boxShadow: 'inset 0 -1px 0 var(--ln)', flexShrink: 0, minWidth: 0 }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 }}>
         <div className="ellipsis" style={{ fontSize: 12, color: 'var(--mu)', maxWidth: 220 }}>
           {name || ' '}

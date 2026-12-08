@@ -1,10 +1,11 @@
-// Settings › General: language, time format, the time zone (chart and top bar clock), theme, up/down
+// Settings › General: language, time format, the time zone (chart and top bar clock), theme, appearance
+// (solid or glass: lib/skin.ts), up/down
 // color convention, color-blind mode (red–green set further apart, or blue and orange, for up / down:
 // tokens.css, data-cb), the top bar clock (layout/TopBarClock.tsx), and whether the top bar's index
 // ticker leaves out indices without data (features/watchlist/IndexTicker.tsx).
 
 import { CHART_ZONE_SETTINGS, CLOCK_DATES, localZone, topBarClockText, type ChartZone, type ClockDate, type TimeFormat } from '@shared/timeFormat';
-import type { ColorBlind, Lang, ThemeSetting, UpColor } from '@shared/types';
+import type { ColorBlind, Lang, ThemeSetting, UiStyle, UpColor } from '@shared/types';
 import { useStore } from '../../state/store';
 import { Select } from '../../ui/select';
 import { zoneOffsetText } from './logic';
@@ -75,6 +76,16 @@ export function AppearanceSection() {
         ]}
         value={a.theme}
         onChange={(theme) => saveSettings({ appearance: { theme } })}
+      />
+      <OptionRow<UiStyle>
+        label={m.uiStyle}
+        desc={m.uiStyleDesc}
+        options={[
+          { key: 'solid', label: m.solid },
+          { key: 'glass', label: m.glass },
+        ]}
+        value={a.style}
+        onChange={(style) => saveSettings({ appearance: { style } })}
       />
       <OptionRow<UpColor>
         label={m.upColors}

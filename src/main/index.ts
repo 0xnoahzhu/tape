@@ -365,7 +365,7 @@ function createWindow(): BrowserWindow {
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: { x: 20, y: 22 } }
-      : { titleBarOverlay: titleBarOverlay(ctx.appearance.isDark(), ctx.lock.isLocked()) }),
+      : { titleBarOverlay: titleBarOverlay(ctx.appearance.isDark(), ctx.lock.isLocked(), ctx.store.getSettings().appearance.style) }),
     webPreferences: {
       preload: join(here, '../preload/index.cjs'),
       contextIsolation: true,

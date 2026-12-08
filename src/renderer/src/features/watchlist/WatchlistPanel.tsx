@@ -36,6 +36,7 @@ export function WatchlistPanel() {
         onClick={() => setCollapsed(false)}
         title={m.expand}
         className="hover-tx"
+        data-glass="float"
         style={{
           position: 'absolute',
           left: 0,
@@ -130,7 +131,7 @@ function ExpandedPanel({ list, onCollapse }: { list: Watchlist | undefined; onCo
   const groupMenuId = groupMenu && list?.groups.some((g) => g.id === groupMenu.groupId) ? groupMenu.groupId : undefined;
 
   return (
-    <div ref={panelRef} style={{ gridRow: '1 / 3', background: 'var(--p)', display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' }}>
+    <div ref={panelRef} data-glass="pane" style={{ gridRow: '1 / 3', background: 'var(--p)', display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' }}>
       <div style={{ height: 52, display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px 0 20px', flexShrink: 0, boxShadow: 'inset 0 -1px 0 var(--ln2)' }}>
         <div className="ellipsis" style={{ fontWeight: 600 }}>
           {m.title}

@@ -65,6 +65,8 @@ export function OrderTicket({
     <div
       ref={root}
       {...(docked ? { tabIndex: -1, [TICKET_KEYS_ATTR]: '', onPointerDown: takeKeys } : null)}
+      // Docked it is a panel of the trade page (glass skin); floating, the panel around it is.
+      data-glass={docked ? 'pane' : undefined}
       style={{ gridColumn: 2, gridRow: '1 / 3', background: 'var(--p)', display: 'flex', flexDirection: 'column', minHeight: 0, outline: 'none', ...(header ? { flex: 1 } : null) }}
     >
       {header ? (

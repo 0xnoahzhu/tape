@@ -141,6 +141,11 @@ describe('loadSettings', () => {
     expect(loadSettings({ appearance: { colorBlind: 'blueOrange' } }, defaults).appearance.colorBlind).toBe('blueOrange');
     expect(loadSettings({ appearance: { colorBlind: true } }, defaults).appearance.colorBlind).toBe('off');
     expect(applySettingsPatch(defaults, { appearance: { colorBlind: 'redGreen' } }).appearance.colorBlind).toBe('redGreen');
+    // The appearance: solid by default (also for a profile saved before it existed), glass kept, anything else solid.
+    expect(defaults.appearance.style).toBe('solid');
+    expect(loadSettings({ appearance: { language: 'zh' } }, defaults).appearance.style).toBe('solid');
+    expect(loadSettings({ appearance: { style: 'glass' } }, defaults).appearance.style).toBe('glass');
+    expect(loadSettings({ appearance: { style: 'liquid' } }, defaults).appearance.style).toBe('solid');
   });
 
   it('tells whether the removed read-only setting was on', () => {

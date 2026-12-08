@@ -11,10 +11,26 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, nativeImage, nativeTheme, type BrowserWindow, type NativeImage } from 'electron';
+import type { UiStyle } from '@shared/types';
 import type { Appearance, MainContext } from './context';
 import { finderIconFor } from './finderIcon';
 
 const BACKGROUND = { dark: '#15181A', light: '#EAEDEA' } as const;
+/** The glass skin's opaque panel color (--p in tokens.css), for the Windows / Linux caption buttons. */
+const GLASS_PANEL = { dark: '#23282D', light: '#F7F8FA' } as const;
+/** Glass on Windows / Linux: the window under the page's gradient backdrop (--bg's base color). */
+const GLASS_BACKGROUND = { dark: '#14171B', light: '#E4E8EE' } as const;
+
+/**
+ * The window's own look for a theme and style. The glass style on macOS shows the desktop through the
+ * native vibrancy material: the window background is clear and the page paints only its panels.
+ * Elsewhere the window stays opaque, under the page's gradient backdrop.
+ */
+export function windowLook(platform: NodeJS.Platform, dark: boolean, style: UiStyle): { background: string; vibrancy: 'under-window' | null } {
+  if (style === 'glass' && platform === 'darwin') return { background: '#00000000', vibrancy: 'under-window' };
+  if (style === 'glass') return { background: dark ? GLASS_BACKGROUND.dark : GLASS_BACKGROUND.light, vibrancy: null };
+  return { background: dark ? BACKGROUND.dark : BACKGROUND.light, vibrancy: null };
+}
 
 let iconDirCache: string | null = null;
 
@@ -63,6 +79,8 @@ export function createAppearance(ctx: MainContext): Appearance {
   const windows = new Set<BrowserWindow>();
   /** The resolved theme the icon and backgrounds were last updated for. */
   let applied: boolean | null = null;
+  /** The style the windows were last styled for. */
+  let appliedStyle: UiStyle | null = null;
   let locked = false;
 
   const isDark = () => nativeTheme.shouldUseDarkColors;
@@ -86,14 +104,20 @@ export function createAppearance(ctx: MainContext): Appearance {
     if (ctx.isDev) console.log(`[appearance] dock icon -> ${join(iconDir(), iconFile(dark, 'dock'))}`);
   }
 
-  /** Background color everywhere; the window icon on Windows and Linux. */
+  const style = (): UiStyle => ctx.store.getSettings().appearance.style;
+
+  /** Background color (and the vibrancy material) everywhere; the window icon on Windows and Linux. */
   function styleWindow(win: BrowserWindow, dark: boolean): void {
     if (win.isDestroyed()) return;
-    win.setBackgroundColor(dark ? BACKGROUND.dark : BACKGROUND.light);
-    if (process.platform === 'darwin') return;
+    const look = windowLook(process.platform, dark, style());
+    win.setBackgroundColor(look.background);
+    if (process.platform === 'darwin') {
+      win.setVibrancy(look.vibrancy);
+      return;
+    }
     // Native window controls drawn over the top bar (titleBarOverlay) follow the panel colors.
     try {
-      win.setTitleBarOverlay(titleBarOverlay(dark, locked));
+      win.setTitleBarOverlay(titleBarOverlay(dark, locked, style()));
     } catch {
       // The window was created without an overlay.
     }
@@ -107,9 +131,12 @@ export function createAppearance(ctx: MainContext): Appearance {
   function sync(): boolean {
     if (!app.isReady()) return false;
     const dark = isDark();
-    if (dark === applied) return false;
+    const nextStyle = style();
+    if (dark === applied && nextStyle === appliedStyle) return false;
+    const themeChanged = dark !== applied;
     applied = dark;
-    if (process.platform === 'darwin') {
+    appliedStyle = nextStyle;
+    if (process.platform === 'darwin' && themeChanged) {
       setDockIcon(dark);
       finderIcon?.want(dark);
     }
@@ -122,7 +149,7 @@ export function createAppearance(ctx: MainContext): Appearance {
 
   // Runs before index.ts broadcasts the settings, so the broadcast carries the new `dark`.
   ctx.store.onSettingsChanged((next, prev) => {
-    if (next.appearance.theme === prev.appearance.theme) return;
+    if (next.appearance.theme === prev.appearance.theme && next.appearance.style === prev.appearance.style) return;
     nativeTheme.themeSource = next.appearance.theme;
     sync();
   });
@@ -147,7 +174,7 @@ export function createAppearance(ctx: MainContext): Appearance {
       for (const win of windows) {
         if (win.isDestroyed()) continue;
         try {
-          win.setTitleBarOverlay(titleBarOverlay(isDark(), locked));
+          win.setTitleBarOverlay(titleBarOverlay(isDark(), locked, style()));
         } catch {
           // The window was created without an overlay.
         }
@@ -159,9 +186,17 @@ export function createAppearance(ctx: MainContext): Appearance {
 /**
  * Windows / Linux caption buttons over the 56px top bar: panel color (--p) with muted symbols (--mu).
  * 55px high so the bar's 1px bottom border stays visible under the buttons. While locked they sit
- * on the lock screen, whose background is --bg.
+ * on the lock screen, whose background is --bg. In the glass style they take its panel color and, while
+ * locked, its backdrop's base color.
  */
-export function titleBarOverlay(dark: boolean, locked = false): { color: string; symbolColor: string; height: number } {
-  const color = locked ? (dark ? BACKGROUND.dark : BACKGROUND.light) : dark ? '#1A1E20' : '#F4F6F4';
+export function titleBarOverlay(dark: boolean, locked = false, style: UiStyle = 'solid'): { color: string; symbolColor: string; height: number } {
+  const glass = style === 'glass';
+  const color = locked
+    ? glass
+      ? dark ? GLASS_BACKGROUND.dark : GLASS_BACKGROUND.light
+      : dark ? BACKGROUND.dark : BACKGROUND.light
+    : glass
+      ? dark ? GLASS_PANEL.dark : GLASS_PANEL.light
+      : dark ? '#1A1E20' : '#F4F6F4';
   return { color, symbolColor: dark ? '#7F8B85' : '#5B6B61', height: 55 };
 }

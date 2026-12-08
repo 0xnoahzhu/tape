@@ -7,6 +7,7 @@ import { useDesk } from './features/options/deskStore';
 import { usePanels } from './features/panels/panelStore';
 import { usePortfolioUi } from './features/portfolio/uiState';
 import { removeRetiredKeys } from './lib/retiredKeys';
+import { skinHint } from './lib/skin';
 import { useOrderFeedback } from './state/orderFeedback';
 import { useStore } from './state/store';
 import { installLockKeyGuard } from './features/lock/actions';
@@ -28,7 +29,8 @@ removeRetiredKeys();
 
 // Apply the theme before first paint to avoid a flash.
 const root = document.documentElement;
-root.dataset.sk = 'a';
+// The skin the last run used (App.tsx keeps it), so a glass window does not flash the solid one.
+root.dataset.sk = skinHint();
 root.dataset.platform = window.tapePlatform;
 root.dataset.th = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 root.dataset.cv = 'cn';

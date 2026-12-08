@@ -127,6 +127,7 @@ export function Dropdown({ anchor, onClose, width, zIndex = 19, children }: { an
       <div
         ref={ref}
         onMouseDown={(e) => e.stopPropagation()}
+        data-glass="float"
         style={{
           position: 'fixed',
           left: pos?.left ?? -9999,

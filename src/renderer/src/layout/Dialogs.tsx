@@ -499,6 +499,7 @@ export function ToastHost() {
     <div
       key={visible.id}
       onClick={() => setVisible(null)}
+      data-glass="toast"
       style={{
         position: 'absolute',
         left: '50%',

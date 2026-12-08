@@ -129,6 +129,8 @@ export function FloatingPanel({ id, area, content, bar }: { id: PanelId; area: S
         // Focusable, so a click anywhere in the panel gives it the keys (Esc, and the ticket's Enter).
         tabIndex={-1}
         data-panel-root={id}
+        data-glass="float"
+        data-glass-clip="children"
         data-testid={`floating-${id}`}
         onKeyDown={onKeyDown}
         // Esc with nothing focused then collapses this panel (shortcuts.ts → usePanelEscape).

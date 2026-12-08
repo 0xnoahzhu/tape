@@ -602,7 +602,7 @@ export function ChartView() {
   );
 
   return (
-    <div ref={rootRef} style={{ background: 'var(--p)', display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, padding: `22px 0 14px ${PAD_X}px` }}>
+    <div ref={rootRef} data-glass="pane" style={{ background: 'var(--p)', display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, padding: `22px 0 14px ${PAD_X}px` }}>
       {stacked ? (
         <>
           <div style={{ display: 'flex', alignItems: 'center', gap: HEADER_GAP, paddingRight: PAD_X }}>

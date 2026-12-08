@@ -56,7 +56,7 @@ export function SettingsPage() {
         background: 'var(--gbg)',
       }}
     >
-      <div style={{ background: 'var(--p)', padding: '20px 12px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <div data-glass="pane" style={{ background: 'var(--p)', padding: '20px 12px', display: 'flex', flexDirection: 'column', gap: 2 }}>
         {TABS.map((k) => {
           const active = k === tab;
           const dot = k === 'about' && hasUpdate;
@@ -84,7 +84,7 @@ export function SettingsPage() {
         })}
       </div>
       {/* Opening Connection's Advanced or turning Sound on makes the pane scroll; its content keeps its width (scrollGutter.ts). */}
-      <div ref={scroller} style={{ background: 'var(--p)', overflow: 'auto', ...stableGutter, padding: `32px ${lessGutter(40)} 32px 40px`, minHeight: 0 }}>
+      <div ref={scroller} data-glass="pane" style={{ background: 'var(--p)', overflow: 'auto', ...stableGutter, padding: `32px ${lessGutter(40)} 32px 40px`, minHeight: 0 }}>
         {/* The API log fills the panel height (its list takes the rest); other sections keep their own height. */}
         <div style={{ maxWidth: tab === 'log' ? 'none' : 720, minHeight: tab === 'log' ? '100%' : undefined, display: 'flex', flexDirection: 'column', gap: 28 }}>
           <ErrorBoundary name={m.nav[tab] ?? tab} key={tab}>

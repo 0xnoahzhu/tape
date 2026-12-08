@@ -79,6 +79,7 @@ export function PanelTitleBar({ id, children, style, collapsed }: { id: PanelId;
   return (
     <div
       onPointerDown={frame?.startDrag}
+      data-glass="inner"
       style={{
         height: HEADER_H,
         flexShrink: 0,

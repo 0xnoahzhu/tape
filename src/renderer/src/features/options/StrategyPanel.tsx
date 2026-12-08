@@ -155,7 +155,7 @@ export function StrategyPanel({
     );
   }
   return (
-    <div style={{ background: 'var(--p)', display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'auto', ...stableGutter }}>
+    <div data-glass="card" style={{ background: 'var(--p)', display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'auto', ...stableGutter }}>
       <div style={{ padding: inset(16, 10), display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ fontWeight: 600 }}>{m.strategy}</div>
         {actions ? (

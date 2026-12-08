@@ -1,6 +1,8 @@
 /* Design tokens from "Trading Client v5" (skin "a": square, dense, monospace numbers).
-   The root element carries data-th (dark | light), data-sk (a), data-cv (cn | us) and data-cb
-   (off | redGreen | blueOrange: color-blind mode). */
+   The root element carries data-th (dark | light), data-sk (a | g), data-cv (cn | us) and data-cb
+   (off | redGreen | blueOrange: color-blind mode). Skin "g" (glass, styles/glass.css) takes the
+   theme blocks below and changes only the surfaces: the up / down, accent and moving-average hues
+   and their checks are the same in both skins. */
 
 :root {
   --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', 'Segoe UI', sans-serif;
@@ -14,7 +16,7 @@
   --rowGap: 0px;
 }
 
-[data-sk='a'][data-th='dark'] {
+[data-th='dark'] {
   --bg: #15181a;
   --p: #1a1e20;
   --p2: #20262a;
@@ -53,7 +55,7 @@
   color-scheme: dark;
 }
 
-[data-sk='a'][data-th='light'] {
+[data-th='light'] {
   --bg: #eaedea;
   --p: #f4f6f4;
   --p2: #eaeeeb;

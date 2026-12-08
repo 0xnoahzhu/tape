@@ -370,6 +370,7 @@ export function SymbolActivityBar({ onExpand }: { onExpand: () => void }) {
       onClick={onExpand}
       title={m.expandPanel}
       className="hover-tx"
+      data-glass="pane"
       // Its right padding adds the panel's room for a scrollbar (--sbw), so the expand button is where the collapse button was.
       style={{ height: ACTIVITY_BAR_H, display: 'flex', alignItems: 'center', gap: 16, padding: '0 calc(10px + var(--sbw, 0px)) 0 24px', background: 'var(--p)', color: 'var(--mu)', fontSize: 12, cursor: 'pointer', minWidth: 0 }}
     >
@@ -410,7 +411,7 @@ export function SymbolActivityPanel({ onCollapse, options = false }: { onCollaps
   return (
     // The tab bar and a list's header stay; rows added or the splitter dragged make only the rows
     // scroll, and their columns keep their width (ScrollList, scrollGutter.ts).
-    <div ref={root} data-activity="panel" data-view={options ? 'opt' : 'chart'} style={{ background: 'var(--p)', display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, overflow: 'hidden' }}>
+    <div ref={root} data-activity="panel" data-glass="pane" data-view={options ? 'opt' : 'chart'} style={{ background: 'var(--p)', display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, overflow: 'hidden' }}>
       <div style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 }}>
         <div
           style={{

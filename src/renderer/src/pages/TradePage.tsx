@@ -144,6 +144,7 @@ export function TradePage() {
         </PaneEdge>
       )}
       <div
+        data-glass="bar"
         style={{
           gridColumn: 2,
           gridRow: 1,
@@ -158,7 +159,7 @@ export function TradePage() {
         <TabItems tabs={tabs} value={view} onChange={setView} />
       </div>
       {/* With the watchlist collapsed, its floating handle (26px, left edge) gets a gutter so it covers no content. */}
-      <div style={{ gridColumn: 2, gridRow: 2, minHeight: 0, display: 'flex', background: 'var(--p)', paddingLeft: collapsed ? HANDLE_GUTTER : 0 }}>
+      <div data-glass="clear" style={{ gridColumn: 2, gridRow: 2, minHeight: 0, display: 'flex', background: 'var(--p)', paddingLeft: collapsed ? HANDLE_GUTTER : 0 }}>
         <div
           ref={viewGrid}
           style={{

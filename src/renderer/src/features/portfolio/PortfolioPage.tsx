@@ -169,7 +169,7 @@ function Header({ account, figures, counts }: { account: AccountSummary | null; 
   const dim = stale ? { opacity: 0.5 } : undefined;
 
   return (
-    <div style={{ position: 'relative', zIndex: 3, background: 'var(--p)', boxShadow: '0 1px 0 var(--ln)', flexShrink: 0 }}>
+    <div data-glass="pane" data-glass-inset="" style={{ position: 'relative', zIndex: 3, background: 'var(--p)', boxShadow: '0 1px 0 var(--ln)', flexShrink: 0 }}>
       <StaleNote account={account} />
       {/* Tier 1. The bottom padding holds the cushion under Excess Liquidity. */}
       <div style={{ padding: '24px 32px 32px', display: 'flex', alignItems: 'last baseline', gap: '24px 44px', flexWrap: 'wrap', ...dim }}>
@@ -233,12 +233,12 @@ export function PortfolioPage() {
       <div data-pos="page-body" style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
         {tab === 'pos' && <PositionsView rows={rows} />}
         {tab === 'ord' && (
-          <div data-pos="orders" style={TABLE_CARD}>
+          <div data-pos="orders" data-glass="pane" style={TABLE_CARD}>
             <WorkingTable orders={working} />
           </div>
         )}
         {tab === 'fill' && (
-          <div data-pos="trades" style={TABLE_CARD}>
+          <div data-pos="trades" data-glass="pane" style={TABLE_CARD}>
             <TradesTable executions={trades} />
           </div>
         )}

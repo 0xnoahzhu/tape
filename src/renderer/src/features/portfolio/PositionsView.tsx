@@ -33,6 +33,7 @@ export function PositionsView({ rows }: { rows: PositionRow[] }) {
   return (
     <div
       data-pos="view"
+      data-glass="pane"
       style={{ background: 'var(--p)', margin: 'var(--gap) var(--pad) var(--pad)', flex: '1 1 0', minHeight: 284, display: 'flex', flexDirection: 'column' }}
     >
       <PositionsToolbar rows={rows} />

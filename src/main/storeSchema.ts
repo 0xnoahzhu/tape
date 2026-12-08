@@ -130,6 +130,7 @@ const SETTINGS_SPEC: Spec<Settings> = {
     tickerHideNoData: bool,
     upColor: oneOf(['cn', 'us']),
     colorBlind: oneOf(['off', 'redGreen', 'blueOrange']),
+    style: oneOf(['solid', 'glass']),
     showAccountId: bool,
   },
   features: { depth: bool, depthSetByUser: bool },

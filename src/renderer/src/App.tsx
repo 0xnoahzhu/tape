@@ -20,6 +20,7 @@ import { LockScreen } from './features/lock/LockScreen';
 import { VaultSetup } from './features/vault/VaultSetup';
 import { PinDialogHost } from './features/lock/PinDialog';
 import { FloatingPanels } from './features/panels/FloatingPanels';
+import { applySkin } from './lib/skin';
 
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const subscribeDark = (cb: () => void) => {
@@ -99,6 +100,7 @@ export function App() {
   const page = useStore((s) => s.page);
   const upColor = useStore((s) => s.settings.appearance.upColor);
   const colorBlind = useStore((s) => s.settings.appearance.colorBlind);
+  const uiStyle = useStore((s) => s.settings.appearance.style);
   const lang = useStore((s) => s.settings.appearance.language);
   const covered = useStore(isCovered);
   const setup = useStore(needsVault);
@@ -108,11 +110,11 @@ export function App() {
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.th = dark ? 'dark' : 'light';
-    root.dataset.sk = 'a';
+    root.dataset.sk = applySkin(uiStyle);
     root.dataset.cv = upColor;
     root.dataset.cb = colorBlind;
     root.lang = lang === 'zh' ? 'zh-CN' : 'en';
-  }, [dark, upColor, colorBlind, lang]);
+  }, [dark, upColor, colorBlind, uiStyle, lang]);
 
   useEffect(() => onCommand((c) => runCommand(c, dark)), [dark]);
 
@@ -147,7 +149,7 @@ export function App() {
   if (!ready) return <div style={{ height: '100%', background: 'var(--bg)' }} />;
 
   return (
-    <div style={{ height: '100%', background: 'var(--bg)', overflow: 'hidden', position: 'relative' }}>
+    <div data-glass="backdrop" style={{ height: '100%', background: 'var(--bg)', overflow: 'hidden', position: 'relative' }}>
       {/* While the lock screen or the data folder screen covers it, the app can be neither clicked nor tabbed into. */}
       <div inert={covered || setup} style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
       <ErrorBoundary name="Top bar">

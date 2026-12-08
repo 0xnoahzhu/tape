@@ -231,6 +231,8 @@ export function SymbolSearch() {
           <div
             className="no-drag"
             onMouseDown={(e) => e.preventDefault()}
+            data-glass="float"
+            data-glass-clip=""
             style={{
               position: 'fixed',
               left: rect.left,

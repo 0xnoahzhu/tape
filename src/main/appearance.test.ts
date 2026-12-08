@@ -46,7 +46,7 @@ vi.mock('electron', async () => {
 });
 
 const { nativeTheme } = await import('electron');
-const { createAppearance } = await import('./appearance');
+const { createAppearance, titleBarOverlay, windowLook } = await import('./appearance');
 
 type Listener = (next: Settings, prev: Settings) => void;
 
@@ -67,8 +67,13 @@ function setup(theme: Settings['appearance']['theme']) {
     settings = { ...settings, appearance: { ...settings.appearance, theme: next } };
     listeners.forEach((l) => l(settings, prev));
   };
-  const win = { isDestroyed: () => false, once: vi.fn(), setBackgroundColor: vi.fn(), setIcon: vi.fn() };
-  return { appearance, events, update, win };
+  const setStyle = (style: Settings['appearance']['style']) => {
+    const prev = settings;
+    settings = { ...settings, appearance: { ...settings.appearance, style } };
+    listeners.forEach((l) => l(settings, prev));
+  };
+  const win = { isDestroyed: () => false, once: vi.fn(), setBackgroundColor: vi.fn(), setIcon: vi.fn(), setVibrancy: vi.fn(), setTitleBarOverlay: vi.fn() };
+  return { appearance, events, update, setStyle, win };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -108,6 +113,34 @@ describe('Appearance', () => {
     nativeTheme.emit('updated');
     expect(events).toEqual([]);
     expect(win.setIcon).not.toHaveBeenCalled();
+  });
+
+  it('glass on macOS: a clear window over the vibrancy material, back to opaque for solid', async () => {
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    const { appearance, setStyle, win } = setup('dark');
+    await flush();
+    appearance.attach(win as never);
+    expect(win.setVibrancy).toHaveBeenLastCalledWith(null);
+    setStyle('glass');
+    expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#00000000');
+    expect(win.setVibrancy).toHaveBeenLastCalledWith('under-window');
+    // The style alone does not change the dock icon.
+    expect(fake.dockIcons).toEqual(['icon-dark.png']);
+    setStyle('solid');
+    expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#15181A');
+    expect(win.setVibrancy).toHaveBeenLastCalledWith(null);
+  });
+
+  it('glass on Windows: an opaque window and caption buttons in the glass panel color', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    const { appearance, setStyle, win } = setup('light');
+    await flush();
+    appearance.attach(win as never);
+    setStyle('glass');
+    expect(win.setBackgroundColor).toHaveBeenLastCalledWith(windowLook('win32', false, 'glass').background);
+    expect(win.setVibrancy).not.toHaveBeenCalled();
+    expect(win.setTitleBarOverlay).toHaveBeenLastCalledWith(titleBarOverlay(false, false, 'glass'));
+    expect(titleBarOverlay(false, false, 'glass').color).not.toBe(titleBarOverlay(false).color);
   });
 
   it('follows the OS appearance while on "system" and broadcasts it', async () => {

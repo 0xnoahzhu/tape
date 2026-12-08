@@ -301,6 +301,7 @@ export function TimeframeBar({ maxWidth = 0, plotWidth }: { maxWidth?: number; p
           aria-label={m.pickerMore}
           aria-activedescendant={`tf-row-${focus}`}
           data-chart="timeframe-picker"
+          data-glass="float"
           onKeyDown={onListKey}
           style={{
             position: 'absolute',

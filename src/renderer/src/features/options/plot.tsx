@@ -7,7 +7,7 @@ import { useSize } from '../chart/useSize';
 import { fitLabels, niceTicks, stackLabels, type ChartScale, type XLabel } from './svg';
 
 export function Card({ children, span }: { children: ReactNode; span?: boolean }) {
-  return <div style={{ ...(span ? { gridColumn: '1 / 3' } : {}), background: 'var(--p)', padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>{children}</div>;
+  return <div data-glass="card" style={{ ...(span ? { gridColumn: '1 / 3' } : {}), background: 'var(--p)', padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>{children}</div>;
 }
 
 export function EmptyChart({ height, text }: { height: number; text: string }) {

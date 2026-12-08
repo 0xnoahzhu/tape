@@ -442,10 +442,12 @@ export function Modal({
       }}
       onClick={onClose}
       className="no-drag"
+      data-glass="scrim"
       style={{ position: 'absolute', inset: 0, zIndex, background: 'var(--ov)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        data-glass="float"
         style={{
           width,
           // Never taller than the window: a dialog with long content scrolls a part of it.
@@ -549,6 +551,8 @@ export function AccountTag({ paper, text, title, muted, onClick, style }: { pape
 export function Popover({ children, style }: { children: ReactNode; style?: CSSProperties }) {
   return (
     <div
+      data-glass="float"
+      data-glass-clip=""
       style={{
         position: 'absolute',
         zIndex: 7,

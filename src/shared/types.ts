@@ -1354,6 +1354,12 @@ export type UpColor = 'cn' | 'us';
 /**
  * Color-blind mode: off; redGreen keeps red and green, set further apart (a teal-leaning green,
  * lighter in dark, an orange-leaning red in light) for color weakness; blueOrange puts blue in
+/**
+ * The app's appearance (the root's data-sk, styles/tokens.css): 'solid' is the dense, square skin "a";
+ * 'glass' (skin "g") floats rounded, translucent, blurred panels over the window, which on macOS
+ * shows the desktop through the native vibrancy material (main/appearance.ts).
+ */
+export type UiStyle = 'solid' | 'glass';
  * green's place and orange in red's for red–green color blindness. Both draw up candles hollow.
  */
 export type ColorBlind = 'off' | 'redGreen' | 'blueOrange';
@@ -1383,6 +1389,7 @@ export interface Settings {
     /** The top bar's clock (layout/TopBarClock.tsx); its 12 / 24-hour format is `timeFormat`. */
     clock: TopBarClockSettings;
     /** The top bar's index ticker leaves out indices IB sends no price for (features/watchlist/IndexTicker.tsx). */
+    style: UiStyle;
     tickerHideNoData: boolean;
     upColor: UpColor;
     colorBlind: ColorBlind;
