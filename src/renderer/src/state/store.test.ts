@@ -90,7 +90,7 @@ describe('Settings › Trade defaults on the open ticket', () => {
 
   it('leave a size typed or a session chosen on the ticket, an option’s size and a modify alone', () => {
     expect(tradeDefaultsPatch({ symbol: aapl, ticket: ticket({ qty: 10 }) }, trading({}), trading({ defaultQty: 500 }))).toEqual({});
-    expect(tradeDefaultsPatch({ symbol: aapl, ticket: ticket({ session: 'overnight' }) }, trading({}), trading({ outsideRthDefault: true }))).toEqual({});
+    expect(tradeDefaultsPatch({ symbol: aapl, ticket: ticket({ session: 'early' }) }, trading({}), trading({ outsideRthDefault: true }))).toEqual({});
     expect(tradeDefaultsPatch({ symbol: call, ticket: { ...initialTicket(settings, call) } }, trading({}), trading({ defaultQty: 500 }))).toEqual({});
     expect(tradeDefaultsPatch({ symbol: aapl, ticket: ticket({ modifyingOrderId: 31 }) }, trading({}), trading({ defaultQty: 500 }))).toEqual({});
   });

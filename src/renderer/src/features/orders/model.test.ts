@@ -185,13 +185,13 @@ describe('orderStatusText', () => {
   });
 
   it('adds the GTD expiry and a session other than regular hours to the TIF', () => {
-    expect(orderStatusText(order({ session: 'overnightDay', outsideRth: true }), en, CLOCK_24H, now).text).toBe('Submitted · DAY · Overnight + Day');
-    expect(orderStatusText(order({ session: 'overnightDay', outsideRth: true }), zh, CLOCK_24H, now).text).toBe('已提交 · DAY · 夜盘 + 日盘');
-    expect(orderStatusText(order({ status: 'PreSubmitted', session: 'overnight' }), zh, CLOCK_24H, now).text).toBe('预提交 · DAY · 夜盘');
+    expect(orderStatusText(order({ session: 'earlyDay', outsideRth: true }), en, CLOCK_24H, now).text).toBe('Submitted · DAY · Early + Day');
+    expect(orderStatusText(order({ session: 'earlyDay', outsideRth: true }), zh, CLOCK_24H, now).text).toBe('已提交 · DAY · Early + 日盘');
+    expect(orderStatusText(order({ status: 'PreSubmitted', session: 'early' }), zh, CLOCK_24H, now).text).toBe('预提交 · DAY · Early 时段');
     expect(orderStatusText(order({ tif: 'GTC', session: 'extended', outsideRth: true }), en, CLOCK_24H, now).text).toBe('Submitted · GTC · Extended hours');
     expect(orderStatusText(order({ tif: 'GTD', goodTillDate: '20261009 16:00:00 US/Eastern' }), en, CLOCK_24H, now).text).toBe('Submitted · GTD 10/09 16:00 ET');
     // Orders recorded before sessions existed: outsideRth decides.
-    expect(orderStatusText(order({ tif: 'GTC', outsideRth: true }), zh, CLOCK_24H, now).text).toBe('已提交 · GTC · 盘前盘后');
+    expect(orderStatusText(order({ tif: 'GTC', outsideRth: true }), zh, CLOCK_24H, now).text).toBe('已提交 · GTC · 延长时段');
   });
 
   it('writes good-after and GTD times in the clock format', () => {
@@ -245,8 +245,8 @@ describe('ticketPatchFromOrder', () => {
   it('keeps the TIF, the GTD expiry and the session', () => {
     expect(ticketPatchFromOrder(order({ tif: 'GTD', goodTillDate: '20261009 16:00:00 US/Eastern' }))).toMatchObject({ tif: 'GTD', goodTill: '2026-10-09T16:00', session: 'regular', advancedOpen: false });
     expect(ticketPatchFromOrder(order({ tif: 'GTD', goodTillDate: '20261009-20:00:00' })).goodTill).toBe('2026-10-09T16:00');
-    expect(ticketPatchFromOrder(order({ session: 'overnightDay', outsideRth: true }))).toMatchObject({ tif: 'DAY', session: 'overnightDay', advancedOpen: true });
-    expect(ticketPatchFromOrder(order({ session: 'overnight' }))).toMatchObject({ tif: 'DAY', session: 'overnight', advancedOpen: true });
+    expect(ticketPatchFromOrder(order({ session: 'earlyDay', outsideRth: true }))).toMatchObject({ tif: 'DAY', session: 'earlyDay', advancedOpen: true });
+    expect(ticketPatchFromOrder(order({ session: 'early' }))).toMatchObject({ tif: 'DAY', session: 'early', advancedOpen: true });
     expect(ticketPatchFromOrder(order({ tif: 'FOK' })).tif).toBe('FOK');
     expect(ticketPatchFromOrder(order({ tif: 'GTT' })).tif).toBe('DAY');
     expect(goodTillInput('whenever')).toBeNull();

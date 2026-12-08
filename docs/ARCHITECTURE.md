@@ -230,22 +230,65 @@ break). Sessions are sent as:
 | Session | Contract | Order |
 | --- | --- | --- |
 | Regular hours | SMART | `outsideRth` off |
-| Extended hours | SMART | `outsideRth` on |
-| Overnight | exchange `OVERNIGHT`, primary exchange set | TIF DAY |
-| Overnight + Day | SMART | TIF DAY, `includeOvernight` (server version 189+); IB turns `outsideRth` on and reports the TIF as "OVERNIGHT + DAY" |
+| Extended hours | SMART | `outsideRth` on: US stocks 21:00 the evening before to 20:00 New York (23x5) |
+| Early | `EARLY` (primary exchange set) | DAY, `outsideRth` off; IB cancels it at 21:00 |
+| Early + Day | SMART | DAY, `outsideRth` on, `includeEarly` (server version 228, protobuf only) |
+
+IB's 23x5 hours (December 6, 2026; checked live on 2026-12-08: AAPL's `tradingHours`
+`20261207:2100-20261208:2000;…`, SMART `useRTH` 0 bars through the night) put US stocks' night on
+the exchanges: outside RTH now runs 21:00–20:00. The 20:00–21:00 pause is IB's **Early** session on
+ATSs (IBEOS, Blue Ocean; Sundays from 18:00), with TIFs "Early" and "Early + Day" (24 h) that
+replaced "Overnight" and "Overnight + Day". The `OVERNIGHT` venue was retired (IB rejects orders sent
+there; history answers 200 "No security definition"), and the API's `includeEarly` replaced
+`includeOvernight` (deprecated) in API 10.53 (server version 228, `EARLY_SESSION`). IB's routing
+(TWS API docs, *Early Trading Session*): Early alone is the `EARLY` exchange with TIF DAY and without
+`outsideRth` ("should not include the Order.outsideRth flag"); Early + Day is SMART with
+`includeEarly` and DAY. `includeEarly` (Order field 146) and `conditionsIncludeEarly` (147) exist
+only in protobuf, and below server version 228 IB does not know the `EARLY` venue (200 "No security
+definition" for a 193 client on a 228 Gateway), so `orders.ts → prepare` refuses both sessions below
+228 (`EARLY_NEEDS_UPGRADE`: update TWS / IB Gateway, or choose Extended hours), and
+`encoder.ts → checkOrder` refuses an order carrying the flags below 228 (503). IB's FAQ: limit orders
+only, DAY only, Monday–Thursday 20:00–21:00 and Sunday 18:00–21:00 ET (no Friday session),
+outside-RTH orders are not active in the Early hour. `timingProblems` refuses for both sessions
+anything but DAY limit orders on US dollar stocks (`earlyInstrument`, `earlyType`, `earlyTif`) and
+brackets, icebergs, conditions and good-after times (`earlyBracket`, `earlyIceberg`,
+`earlyCondition`, `earlyGoodAfter`); `orderRules` refuses all or none, sweep to fill, discretion and
+a directed route (`aonSession`, `sweepSession`, `discretionarySession`, `routeSession`).
+
+What-if orders on the live account (AAPL, 2026-12-08 02:40 New York, outside the Early hour; a
+what-if is not placed, so an acceptance is weaker than a real order's):
+
+| Check | `EARLY` venue | SMART + `includeEarly` |
+| --- | --- | --- |
+| LMT DAY | accepted (margin and commission; echo TIF "DAY"); with `outsideRth` also accepted | 10378 "EARLY order is not supported." |
+| MKT, STP | 387 | 10378 |
+| GTC, IOC | 201 "time-in-force … is invalid" | 10378 (GTC) |
+| Iceberg / all or none / sweep to fill | 10255 / 10257 / 10267 | 10378 |
+| Discretion, good-after time | accepted | 10378 |
+| Price condition with `conditionsIncludeEarly` | 10379 "not supported for this instrument or is not enabled for this account" | 10378 |
+
+Every Early + Day request got 10378, so Early + Day is not confirmed on any account yet; the
+toast adds what to choose instead (`orderActions.ts → orderErrorText`). Discretion and good-after
+stay refused: on the paper account IB dropped discretion on the OVERNIGHT venue without a word and
+refused good-after there (201), and a what-if does not show either. Brackets and modifies cannot be
+checked with a what-if.
+
+IB's `liquidHours` listed a whole 21:00–20:00 day for the following Monday (`20261213:2100-20261214:2000`); the default GTD
+expiry takes a range longer than 12 hours as a 16:00 close.
 
 On the paper account IB accepted DAY, GTC, GTD, IOC and OPG (as limit or market on open) for US
-stocks, FOK only for options (201 for stocks), OPG not for SMART-routed options, and only DAY limit
-orders in the overnight sessions (10052 / 201 for GTC, GTD, IOC, OPG or stop orders), there also
-without iceberg, price condition or good-after time (201); it ignores outside RTH for IOC, FOK and
-OPG (2109). Bracket children take the parent's TIF, and IB rejects a stop-loss with IOC or FOK
-(201), so a bracket cannot use IOC, FOK or OPG. Overnight-only orders are directly routed: with
-the API precaution "Bypass Redirect Order warning for Stock API orders" off, IB refuses them
-(10329) and the toast says where to turn it on. `orderMapping.ts` maps the OVERNIGHT venue,
-`includeOvernight` / "OVERNIGHT + DAY" and `goodTillDate` back into `WorkingOrder.session` /
-`tif` / `goodTillDate` (the contract stays the SMART one), so the orders list, notifications and
-"Modify" keep them. A working order cannot change its session (IB answers 105 for another venue, 462 for
-`includeOvernight`), and its TIF only between DAY and GTC or to IOC (462 for any change to or from
+stocks, FOK only for options (201 for stocks), OPG not for SMART-routed options; it ignores outside
+RTH for IOC, FOK and OPG (2109). Bracket children take the parent's TIF, and IB rejects a stop-loss
+with IOC or FOK (201), so a bracket cannot use IOC, FOK or OPG. Directly routed orders (a route
+chosen in Advanced): with the API precaution "Bypass Redirect Order warning for Stock API orders"
+off, IB refuses them (10329) and the toast says where to turn it on. `orderMapping.ts` maps the
+Early TIFs ("EARLY", "EARLY + DAY", compared without spaces and case, the `EARLY` venue and
+`includeEarly`, and the former "OVERNIGHT", "OVERNIGHT + DAY", the OVERNIGHT venue and
+`includeOvernight`) and `goodTillDate` back into `WorkingOrder.session` / `tif` / `goodTillDate`
+(the contract stays the SMART one, and neither venue reads as a directed route), so the orders
+list, notifications and "Modify" keep them. A working order cannot change its session (IB answered
+105 for another venue, 462 for `includeOvernight`; a modify of an Early order sends the `EARLY`
+venue again with an empty TIF, so IB keeps the order's own; not yet checked against IB), and its TIF only between DAY and GTC or to IOC (462 for any change to or from
 GTD or OPG; a GTD expiry can change): `shared/orderTiming.ts → tifChangeAllowed`. While modifying,
 the ticket locks the session and the TIFs IB refuses, a "Modify" from any list starts from the
 order's TIF, expiry and session (`store.ts → withModifiedTiming`), and `modify()` refuses other
@@ -291,16 +334,16 @@ answered on the paper account (DUP899854, server version 193, outside regular ho
 | MTL | – | stocks, options, futures; regular hours |
 | TRAIL LIMIT / TRAIL LIT | `auxPrice` or `trailingPercent`, `trailStopPrice`, `lmtPriceOffset` | the initial stop is required, and exactly one of limit price and offset (321); IB reports `lmtPrice` as stop + offset, so the offset is read back |
 | TRAIL MIT | as TRAIL | accepted |
-| MIDPRICE | optional cap in `lmtPrice` | US stocks only (387 for options, futures, the OVERNIGHT venue); regular hours only (321) |
+| MIDPRICE | optional cap in `lmtPrice` | US stocks only (387 for options, futures, the former OVERNIGHT venue); regular hours only (321) |
 | REL | `auxPrice` offset or `percentOffset`, cap in `lmtPrice` | accepted (IB's docs say not on paper) |
 | SNAP MID / SNAP MKT | `auxPrice` offset | IB ignores a cap (echoes `lmtPrice` 0) |
 | PEG MID | `auxPrice` offset, cap | accepted on SMART (387 on NASDAQ); regular hours only (IB drops outside RTH: the echo has `outsideRth` false) |
 | MIT / LIT / TRAIL MIT / TRAIL LIT | `auxPrice` trigger (trailing: `trailStopPrice`) | a buy triggers below the market, a sell above: a trigger already through the market fills at once (a BUY forex TRAIL LIT with its trigger above filled on paper), so the ticket starts on the touched side and refuses the wrong one |
-| All or none | `allOrNone` | stocks and options; 10257 for futures, combos, bracket children and with an IB algo; 201 with an iceberg and in the overnight sessions |
+| All or none | `allOrNone` | stocks and options; 10257 for futures, combos, bracket children and with an IB algo; 201 with an iceberg |
 | Minimum quantity | `minQty` | options only (10256 for stocks and futures) |
 | Hidden | `hidden` | stocks (SMART, NASDAQ, ARCA); 10255 with a display size; 201 with TIF OPG ("Only DAY/LIMIT allowed for hidden order"; GTC and GTD accepted) |
-| Sweep to fill | `sweepToFill` | stock limit orders via SMART (10267 for options); not in the overnight sessions (10267 / 201) |
-| Discretionary | `discretionaryAmt` | stock and option limit orders; options at most 10 % of the limit (201); 201 with overnight + day, dropped without a word on the OVERNIGHT venue |
+| Sweep to fill | `sweepToFill` | stock limit orders via SMART (10267 for options) |
+| Discretionary | `discretionaryAmt` | stock and option limit orders; options at most 10 % of the limit (201) |
 | Iceberg | `displaySize` | limit orders; 10255 on stops and directed stock orders; stock icebergs on SMART answered 201 "multiple of lot size" at night (to be checked in regular hours) |
 | Trigger method | `triggerMethod`, `PriceCondition.triggerMethod` | 1–8 accepted on stops; IB also takes "last" for forex, where it can never trigger, so forex offers default, bid/ask and midpoint only |
 | IB algos | `algoStrategy`, `algoParams` (switches 1 / 0, times "HH:MM:SS US/Eastern") | regular hours only (201); a modify keeps the algo only when it is sent again, changes its parameters, but refuses dropping (440) or adding (439) one; TWAP refuses `strategyType` (443); accumulate / distribute wants its active times as "HH:MM:SS" UTC (10315), and without them IB fills in both ends at the time of placement (read back as no window); no hidden (152), sweep, discretion (201), display size (10255) or minimum quantity (10256); DAY only, GTC also for Adaptive and AD (201 for the others, GTD, IOC and OPG); no good-after time (201) |
@@ -324,8 +367,8 @@ BENCH (options-desk pricing models with many inputs), scale orders (ScaleTrader'
 and the GTC active window (covered by GTD and good-after time), T+0 and pre-borrow, third-party
 algos (live accounts only), and every institutional, advisor (FA allocation, model code),
 regulatory (MiFID II, soft dollars) or deprecated field (`eTradeOnly`, `firmQuoteOnly`,
-`nbboPriceCap`: 10268–10270). Fields newer than server version 193 (`postOnly`,
-`seekPriceImprovement`, `deactivate`, …) need the handshake raised first. Exercising or lapsing
+`nbboPriceCap`: 10268–10270). Other fields newer than server version 193 (`postOnly`,
+`seekPriceImprovement`, `deactivate`, …) are in the protobuf schema but not sent yet. Exercising or lapsing
 options is a separate request (`exerciseOptions`), not part of an order, and has no client method
 yet.
 
@@ -422,8 +465,24 @@ Notification Center / Action Center looking like a real order or fill.
 An in-repo replacement for the parts of `@stoqey/ib` Tape uses (same `IBApi` method names, event
 names and listener arguments), built on `node:net` and `node:events` only.
 
-* `connection.ts` — the socket, the `API\0` handshake offering server versions 176..193
-  (`messageIds.ts`; TWS / IB Gateway 10.x) and length-prefixed frames of NUL-separated fields.
+* `connection.ts` — the socket, the `API\0` handshake offering server versions 176..228
+  (`messageIds.ts`; TWS / IB Gateway 10.x; `maxServerVersion` lowers the top for tests) and
+  length-prefixed frames of NUL-separated fields.
+* Protobuf (server versions 201+, TWS API 10.53): from 201 a frame's message id is a 4-byte
+  binary integer, and protobuf messages carry their id plus 200 (`PROTOBUF_MSG_ID`). Requests move
+  to protobuf one group at a time (`PROTOBUF_SINCE`, 203..213; `usesProtobuf`), so up to then a
+  request is text with a binary id. `protoSchema.ts` has the field numbers, names and types of the
+  messages Tape uses; `proto.ts` is the wire codec (varints, negative integers as 10-byte varints,
+  doubles, packed lists, maps; unknown fields skipped); `protoEncoder.ts` writes a field only when it
+  carries a value (proto3 presence, as IB's own client: text when not empty, flags when true; a
+  condition's `isConjunctionConnection` / `isMore` always); `protoDecoder.ts` emits the same events
+  with the same arguments as the text decoder (equivalence tests in `protoDecoder.test.ts`, and a
+  read-only comparison of a 193 and a 228 session against IB Gateway: positions, portfolio,
+  account values, contract details, option parameters, history, orders and statuses, news
+  providers, head timestamps). The text format changes of 194..200 (`errorTime`, a historical-data
+  end message, preview fields, `submitter`, `imbalanceOnly`, executions by days) are decoded and
+  encoded per version. The API log names a protobuf frame by its base id and shows its fields as
+  dotted paths (`messageSchema.ts → decodeProtoTokens`).
 * `encoder.ts` / `decoder.ts` — requests and messages; `client.ts` is `IBApi`. Requests made before
   `nextValidId` are held and flushed after it; those held when the socket closes, or made while it
   closes (between `disconnect()` and the close event), are dropped, never sent on the next socket. Every frame sent and received is also emitted as
@@ -559,18 +618,13 @@ what IB was seen to do). Intervals (`shared/timeframes.ts`, `historyParams.ts �
   per 10 minutes) and the chart says so. IB's small-bar pacing is kept by the send queue
   (`pacing.ts`); the chart reloads every intraday interval every 60 s (10 of IB's 60 requests per
   10 minutes, beside the 40 pages may use).
-* Overnight session. SMART with `useRTH` 0 answers 04:00–20:00 New York only; IB's overnight
-  session of US stocks (20:00–03:50, Sunday to Thursday nights) comes only from the `OVERNIGHT`
-  venue (checked live: AAPL 30 mins, 20:00 to 03:30 bars, TRADES and BID_ASK). A chart's request
-  (`HistoryRequest.overnight`) of a US stock's minute and hour bars with extended hours
-  (`withOvernight`; not seconds bars, not background loads) is two loads: SMART and the
-  `OVERNIGHT` venue, each its own cached series (`STK:AAPL@OVERNIGHT|…`), its own slot (so neither
-  supersedes the other) and its own settling (`lastOvernightSettledMs`: the night is final from
-  04:20 until 20:00 on weekdays, all weekend), merged by time (`mergeSessions`; pages:
-  `mergeSessionPages`, the newest `limit` of both). The overnight venue claims coverage from its
-  first bar only (its `'N D'` days are nights that begin the evening before). A night IB refuses
-  (no permission) is logged once and the day's bars show alone. At night the chart moves with
-  its 60 s reloads; the live last price (SMART) does not extend overnight bars.
+* Night session. Since IB's 23x5 hours (December 6, 2026) SMART with `useRTH` 0 answers a US
+  stock's whole day, 21:00 the evening before to 20:00 New York (checked live: AAPL 1 hour bars
+  21:00–00:00 on 12/07, none at 20:00), so the chart's request is one load. The former `OVERNIGHT`
+  venue answers 200 "No security definition". Settling (`lastSettledMs`, `stock`): a stock's
+  extended-hours bars are final from 20:30 until 21:00 on weekdays (Friday's until Sunday 21:00),
+  live through the night; options and indexes keep 04:00–20:00. A `'N D'` window counts from 00:00
+  of its first day, which the bars from 21:00 the evening before cover.
 * Indicator alerts load the chart's series (the same request, so a series the chart has shown costs
   no IB request) as `background` requests (`HistoryRequest.background`): they wait behind every
   view's request and page, take one request slot at a time and at most `BACKGROUND_BUDGET` (12) of
@@ -1042,8 +1096,9 @@ fire:
   before IB reported the type.
 * Sessions: a US stock's alert (`usesAlertSessions`: STK in USD; not a news alert, `ruleUsesSessions`) fires only within its `sessions`
   (`pre`, `regular`, `post`, `overnight`; default the first three, as moomoo), from
-  `shared/session.ts → usStockSession` (`usEquitySession` plus IB's overnight session, 20:00–03:50 New
-  York, Sunday to Thursday nights; holidays and half days from the contract's liquid hours). Outside them
+  `shared/session.ts → usStockSession` (`usEquitySession` plus the night, 20:00–04:00 New York:
+  IB's Early hour, then the exchanges' night session; Sunday from 18:00 to Thursday nights; holidays
+  and half days from the contract's liquid hours). Outside them
   nothing fires but re-arming goes on. An on-close indicator cross counts in the session of the bar it
   closes, not when it is read: daily and weekly bars are regular-session bars, an intraday bar belongs
   to the session of its last second (so the bar ending at 16:00 fires at the close for a Regular-only

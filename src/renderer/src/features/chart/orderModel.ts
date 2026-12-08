@@ -23,7 +23,7 @@ export interface StatusLabels {
   working: string;
   iceberg: string;
   filled: (n: string) => string;
-  /** Trading session names for the TIF part ("DAY · Overnight + Day"). */
+  /** Trading session names for the TIF part ("DAY · Early + Day"). */
   sessions: Record<TradingSession, string>;
   /** Order attributes (AON, algo, OCA group, …). */
   attr: AttributeLabels;

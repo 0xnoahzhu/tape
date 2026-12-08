@@ -74,15 +74,23 @@ describe('orderErrorText', () => {
     expect(orderErrorText(new Error('Read-Only mode. (321)'))).toBe(`Read-Only mode. (321) ${GATEWAY_HINT}`);
   });
 
-  it('says where to allow directly routed (overnight-only) orders', () => {
-    const ib10329 = 'This order will be directly routed to OVERNIGHT. Restriction is specified in Precautionary Settings of Global Configuration/API. (10329)';
+  it('says where to allow directly routed orders', () => {
+    const ib10329 = 'This order will be directly routed to NASDAQ. Restriction is specified in Precautionary Settings of Global Configuration/API. (10329)';
     const hint = (path: string) =>
-      `Overnight-only orders go directly to IBKR's OVERNIGHT venue: turn on “Bypass Redirect Order warning for Stock API orders” in ${path} to send them.`;
+      `Directly routed orders are held back by the API precautions: turn on “Bypass Redirect Order warning for Stock API orders” in ${path} to send them.`;
     expect(orderErrorText(ipcError('placeOrder', ib10329))).toBe(`${ib10329} ${hint('IB\u00a0Gateway › Configure › Settings › API › Precautions')}`);
     setUp(7497);
     expect(orderErrorText(ipcError('placeOrder', ib10329))).toBe(`${ib10329} ${hint('TWS › Global\u00a0Configuration › API › Precautions')}`);
     setUp(4002, 'gateway', 'zh');
     expect(orderErrorText(ipcError('placeOrder', ib10329))).toContain('IB\u00a0Gateway › Configure › Settings › API › Precautions 中勾选');
+  });
+
+  it('says what to choose when IB refuses Early + Day', () => {
+    // IB's answer to a what-if Early + Day order (includeEarly) on a live account, 2026-12-08.
+    const ib10378 = 'EARLY order is not supported. (10378)';
+    expect(orderErrorText(ipcError('placeOrder', ib10378))).toBe(`${ib10378} IBKR does not take this order as Early + Day: choose Early or Extended hours.`);
+    setUp(4002, 'gateway', 'zh');
+    expect(orderErrorText(ipcError('placeOrder', ib10378))).toContain('请改选“Early 时段”或“延长时段”');
   });
 
   it('leaves other errors as they are, without the IPC wrapper', () => {
@@ -208,8 +216,8 @@ describe('order toasts', () => {
     confirmCancel({ ...order, tif: 'GTD', goodTillDate: '20261009 16:00:00 US/Eastern' });
     expect(useStore.getState().confirm!.rows.at(-1)?.value).toBe('限价 · GTD 10/09 16:00 ET');
     setUp(4002, 'gateway', 'zh');
-    confirmCancel({ ...order, session: 'overnightDay', outsideRth: true });
-    expect(useStore.getState().confirm!.rows.at(-1)).toEqual({ label: '类型', value: '限价 · DAY · 夜盘 + 日盘' });
+    confirmCancel({ ...order, session: 'earlyDay', outsideRth: true });
+    expect(useStore.getState().confirm!.rows.at(-1)).toEqual({ label: '类型', value: '限价 · DAY · Early + 日盘' });
   });
 });
 

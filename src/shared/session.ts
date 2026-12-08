@@ -103,20 +103,25 @@ export function usWeekClosed(now: Date, liquidHours?: string): boolean {
   return early === 'closed' || minutes >= (early ?? REGULAR_CLOSE);
 }
 
-/** IB's overnight session for US stocks: 20:00–03:50 New York, Sunday evening to Friday morning. */
+/**
+ * The night of US stocks since the 23x5 hours of December 6, 2026 (New York time): IB's Early
+ * session 20:00–21:00 (alternative venues while the exchanges pause; Sundays from 18:00), then the
+ * exchanges' overnight session until pre-market at 04:00.
+ */
 const OVERNIGHT_OPEN = 20 * 60;
-const OVERNIGHT_CLOSE = 3 * 60 + 50;
+const SUNDAY_OPEN = 18 * 60;
+const OVERNIGHT_CLOSE = PRE_OPEN;
 
 /**
- * Session of a US stock including IB's overnight session, which usEquitySession counts as closed:
- * 'overnight' from 20:00 Sunday to Thursday until 03:50 the next morning. Holidays only shape the
- * day sessions (through `liquidHours`); the overnight session is taken to run every weeknight.
+ * Session of a US stock including the night, which usEquitySession counts as closed: 'overnight'
+ * from 20:00 Monday to Thursday (18:00 on Sunday) until 04:00 the next morning. Holidays only
+ * shape the day sessions (through `liquidHours`); the night is taken to run every weeknight.
  */
 export function usStockSession(now: Date = new Date(), liquidHours?: string): MarketSession | 'overnight' {
   const session = usEquitySession(now, liquidHours);
   if (session !== 'closed') return session;
   const { weekday, minutes } = nyClock(now);
-  if (minutes >= OVERNIGHT_OPEN && weekday >= 0 && weekday <= 4) return 'overnight';
+  if (minutes >= (weekday === 0 ? SUNDAY_OPEN : OVERNIGHT_OPEN) && weekday >= 0 && weekday <= 4) return 'overnight';
   if (minutes < OVERNIGHT_CLOSE && weekday >= 1 && weekday <= 5) return 'overnight';
   return 'closed';
 }

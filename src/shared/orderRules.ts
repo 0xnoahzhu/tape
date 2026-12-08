@@ -8,7 +8,7 @@
 // …) is checked as well; it is not complete (stocks list CASHQTY, which the API refuses with
 // 10244), so the static tables below always apply.
 
-import { isOvernight, sessionOf } from './orderTiming';
+import { isEarly, sessionOf } from './orderTiming';
 import type {
   AdjustedStop,
   AlgoParamValue,
@@ -542,11 +542,12 @@ export function orderProblems(req: OrderRequest, ctx: OrderRulesContext = {}): O
 
   // Fill attributes
   if (req.allOrNone) {
-    // IB refuses AON for futures and combos (10257), in the overnight sessions (201 / 10257), with
-    // an iceberg (201 "Iceberg order cannot be a AON variant") and with an IB algo (10257).
+    // IB refuses AON for futures and combos (10257), in the Early sessions (201 / 10257 on the
+    // overnight venues they replace), with an iceberg (201 "Iceberg order cannot be a AON variant")
+    // and with an IB algo (10257).
     if (!(secType === 'STK' || isOption(req.contract))) out.push('aonInstrument');
     else if (lacks('AON')) out.push('attributeContract');
-    if (isOvernight(session)) out.push('aonSession');
+    if (isEarly(session)) out.push('aonSession');
     if (req.displaySize) out.push('aonIceberg');
     if (req.algo) out.push('aonAlgo');
   }
@@ -567,8 +568,8 @@ export function orderProblems(req: OrderRequest, ctx: OrderRulesContext = {}): O
     if (secType !== 'STK' || directedRoute(req)) out.push('sweepInstrument');
     else if (lacks('SWEEP')) out.push('attributeContract');
     if (type !== 'LMT') out.push('sweepType');
-    // Overnight: 10267; overnight + day: 201 "not supported for this combination".
-    if (isOvernight(session)) out.push('sweepSession');
+    // Overnight venue: 10267; overnight + day: 201 "not supported for this combination".
+    if (isEarly(session)) out.push('sweepSession');
   }
   if (req.discretionaryAmt != null && req.discretionaryAmt !== 0) {
     if (!positive(req.discretionaryAmt)) out.push('discretionaryAmt');
@@ -578,8 +579,8 @@ export function orderProblems(req: OrderRequest, ctx: OrderRulesContext = {}): O
     // Options: IB refuses more than 10 % of the limit price (201).
     else if (secType === 'OPT' && positive(req.limitPrice) && positive(req.discretionaryAmt) && req.discretionaryAmt > req.limitPrice * 0.1 + 1e-9) out.push('discretionaryAmt');
     if (req.displaySize) out.push('discretionaryIceberg'); // 157
-    // Overnight + day: 201; the OVERNIGHT venue drops the amount without a word.
-    if (isOvernight(session)) out.push('discretionarySession');
+    // Overnight + day: 201; the overnight venue dropped the amount without a word.
+    if (isEarly(session)) out.push('discretionarySession');
   }
   if (req.displaySize) {
     if (!ICEBERG_TYPES.includes(type)) out.push('icebergType');
@@ -657,9 +658,10 @@ export function orderProblems(req: OrderRequest, ctx: OrderRulesContext = {}): O
   if (directedRoute(req)) {
     const route = req.route!;
     if (secType !== 'STK') out.push('routeInstrument');
-    else if (!/^[A-Z][A-Z0-9.]*$/.test(route) || route === 'OVERNIGHT') out.push('routeName');
+    // EARLY is the session's venue (the Early session), OVERNIGHT the venue it replaced.
+    else if (!/^[A-Z][A-Z0-9.]*$/.test(route) || route === 'OVERNIGHT' || route === 'EARLY') out.push('routeName');
     else if (ctx.validExchanges?.length && !ctx.validExchanges.includes(route)) out.push('routeExchange');
-    if (isOvernight(session)) out.push('routeSession');
+    if (isEarly(session)) out.push('routeSession');
     if (!ROUTE_TYPES.includes(type)) out.push('routeType');
   }
   if (req.nonGuaranteed && secType !== 'BAG') out.push('nonGuaranteedInstrument');
@@ -752,7 +754,7 @@ export const ORDER_PROBLEM_TEXT: Readonly<Record<OrderProblem, string>> = {
   typeSession: 'This order type works in regular trading hours only',
   typeTif: 'Market and limit on close orders are DAY orders',
   aonInstrument: 'All or none is available for stocks and options only',
-  aonSession: 'The overnight sessions do not take all-or-none orders',
+  aonSession: 'The Early sessions do not take all-or-none orders',
   aonIceberg: 'An iceberg order cannot be all or none',
   aonAlgo: 'An IB algo order cannot be all or none',
   minQty: 'Minimum quantity must be a whole number between 1 and the order quantity',
@@ -762,12 +764,12 @@ export const ORDER_PROBLEM_TEXT: Readonly<Record<OrderProblem, string>> = {
   hiddenTif: 'A hidden order cannot be an opening (OPG) order',
   sweepInstrument: 'Sweep to fill is available for stocks routed through SMART only',
   sweepType: 'Sweep to fill works with limit orders only',
-  sweepSession: 'The overnight sessions do not take sweep-to-fill orders',
+  sweepSession: 'The Early sessions do not take sweep to fill',
   discretionaryAmt: 'The discretionary amount must be greater than 0 (for options at most 10% of the limit price)',
   discretionaryType: 'A discretionary amount works with limit orders only',
   discretionaryInstrument: 'A discretionary amount is available for stocks and options only',
   discretionaryIceberg: 'A discretionary order cannot have a display size',
-  discretionarySession: 'The overnight sessions do not take a discretionary amount',
+  discretionarySession: 'The Early sessions do not take a discretionary amount',
   icebergType: 'A display size (iceberg) works with limit orders only',
   icebergRoute: 'Directed stock orders cannot have a display size',
   triggerType: 'The trigger method applies to stop, trailing and touched orders only',
@@ -798,7 +800,7 @@ export const ORDER_PROBLEM_TEXT: Readonly<Record<OrderProblem, string>> = {
   routeInstrument: 'Directed routing is available for stocks only',
   routeName: 'Unknown exchange',
   routeExchange: 'The contract cannot be routed to this exchange',
-  routeSession: 'The overnight sessions are routed by IB',
+  routeSession: 'The Early sessions are routed by IBKR',
   routeType: 'Directed orders must be market, limit, stop or stop-limit orders',
   nonGuaranteedInstrument: 'Non-guaranteed routing applies to combos only',
   cashQtyInstrument: 'IB takes a cash quantity through the API for forex only',

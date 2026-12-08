@@ -56,6 +56,14 @@ describe('nextSessionClose', () => {
     expect(nextSessionClose(hkt(5, 11, 45), tsej)).toEqual({ ymd: '20261005', hhmm: '02:30' });
   });
 
+  it('takes a 23-hour liquid-hours day (IB, since 23x5) as closing at 16:00', () => {
+    // As IB sent them for AAPL on 2026-12-07: next Monday listed with the whole 21:00–20:00 day.
+    const aapl = { liquidHours: '20261211:0930-20261211:1600;20261212:CLOSED;20261213:2100-20261214:2000', timeZoneId: 'US/Eastern' };
+    const est = (d: number, h: number) => Date.UTC(2026, 11, d, h + 5);
+    expect(nextSessionClose(est(11, 10), aapl)).toEqual({ ymd: '20261211', hhmm: '16:00' });
+    expect(nextSessionClose(est(11, 17), aapl)).toEqual({ ymd: '20261214', hhmm: '16:00' });
+  });
+
   it('falls back to weekdays without usable hours', () => {
     expect(nextSessionClose(ny(5, 9), { liquidHours: '20261005:0930-20261005:1600', timeZoneId: 'Mars/Olympus' })).toEqual({ ymd: '20261005', hhmm: '16:00' });
     expect(nextSessionClose(ny(5, 17), { liquidHours: '20261005:0930-20261005:1600', timeZoneId: 'US/Eastern' })).toEqual({ ymd: '20261006', hhmm: '16:00' });
@@ -82,11 +90,11 @@ describe('GTD input values', () => {
 describe('ticketTiming', () => {
   it('describes the ticket for the shared rules', () => {
     const t = ticket({ tif: 'GTD', orderType: 'MKT', bracket: true });
-    expect(ticketTiming(t, stock('AAPL'), 'overnightDay', { ymd: '20261009', hhmm: '16:00' })).toEqual({
+    expect(ticketTiming(t, stock('AAPL'), 'earlyDay', { ymd: '20261009', hhmm: '16:00' })).toEqual({
       contract: stock('AAPL'),
       orderType: 'MKT',
       tif: 'GTD',
-      session: 'overnightDay',
+      session: 'earlyDay',
       bracket: true,
       iceberg: false,
       condition: false,
@@ -94,7 +102,7 @@ describe('ticketTiming', () => {
       goodTill: Date.UTC(2026, 9, 9, 20),
     });
     expect(ticketTiming({ ...t, modifyingOrderId: 3 }, option('AAPL', '20261016', 230, 'C'), 'regular', null)).toMatchObject({ bracket: false, goodTill: undefined });
-    expect(ticketTiming(ticket({ iceberg: true, condition: true, goodAfter: true }), stock('AAPL'), 'overnight', null)).toMatchObject({ iceberg: true, condition: true, goodAfter: true });
+    expect(ticketTiming(ticket({ iceberg: true, condition: true, goodAfter: true }), stock('AAPL'), 'early', null)).toMatchObject({ iceberg: true, condition: true, goodAfter: true });
   });
 });
 
@@ -106,8 +114,8 @@ describe('ticket session state', () => {
   });
 
   it('keeps outsideRth in step with the session, also for callers that only set outsideRth', () => {
-    expect(normalizeTicketPatch({ session: 'overnightDay' })).toEqual({ session: 'overnightDay', outsideRth: true });
-    expect(normalizeTicketPatch({ session: 'overnight', outsideRth: true })).toEqual({ session: 'overnight', outsideRth: false });
+    expect(normalizeTicketPatch({ session: 'earlyDay' })).toEqual({ session: 'earlyDay', outsideRth: true });
+    expect(normalizeTicketPatch({ session: 'early', outsideRth: true })).toEqual({ session: 'early', outsideRth: false });
     expect(normalizeTicketPatch({ outsideRth: true, tif: 'GTC' })).toEqual({ outsideRth: true, session: 'extended', tif: 'GTC' });
     expect(normalizeTicketPatch({ outsideRth: false })).toEqual({ outsideRth: false, session: 'regular' });
     expect(normalizeTicketPatch({ qty: 5 })).toEqual({ qty: 5 });
@@ -134,7 +142,7 @@ describe('withModifiedTiming', () => {
     createdAt: 0,
     updatedAt: 0,
   };
-  const state = { orders: [gtd, { ...gtd, orderId: 34, tif: 'DAY', goodTillDate: undefined, session: 'overnightDay', outsideRth: true }], connection: { clientId: 7, accounts: ['DU1'] } } as Pick<
+  const state = { orders: [gtd, { ...gtd, orderId: 34, tif: 'DAY', goodTillDate: undefined, session: 'earlyDay', outsideRth: true }], connection: { clientId: 7, accounts: ['DU1'] } } as Pick<
     StoreState,
     'orders' | 'connection'
   >;
@@ -148,7 +156,7 @@ describe('withModifiedTiming', () => {
       goodTill: '2026-10-05T16:00',
       session: 'regular',
     });
-    expect(normalizeTicketPatch(withModifiedTiming({ modifyingOrderId: 34, outsideRth: true }, state))).toMatchObject({ tif: 'DAY', session: 'overnightDay', outsideRth: true });
+    expect(normalizeTicketPatch(withModifiedTiming({ modifyingOrderId: 34, outsideRth: true }, state))).toMatchObject({ tif: 'DAY', session: 'earlyDay', outsideRth: true });
   });
 
   it('leaves other patches alone', () => {
@@ -236,9 +244,11 @@ describe('session and TIF hints', () => {
     const zh = useTicketM.for('zh');
     expect(en.sessionHints(createClock('12h', 'en')).regular).toBe('Regular hours only, 09:30 AM–04:00 PM ET');
     expect(en.sessionHints(createClock('24h', 'en')).regular).toBe('Regular hours only, 09:30–16:00 ET');
-    expect(en.sessionHints(createClock('12h', 'en')).overnight).toContain('08:00 PM–03:50 AM ET');
-    expect(zh.sessionHints(createClock('12h', 'zh')).extended).toBe('另含盘前 上午 04:00–09:30 和盘后 下午 04:00–08:00（美东）');
-    expect(zh.sessionHints(createClock('24h', 'zh')).overnight).toContain('美东周日至周四 20:00 至次日 03:50');
+    expect(en.sessionHints(createClock('12h', 'en')).extended).toContain('from 09:00 PM the evening before to 08:00 PM ET, 23 hours');
+    expect(en.sessionHints(createClock('12h', 'en')).early).toContain('08:00–09:00 PM ET, Sunday (from 06:00 PM) to Thursday');
+    expect(en.sessionHints(createClock('12h', 'en')).early).toContain('cancelled at 09:00 PM if not filled');
+    expect(zh.sessionHints(createClock('12h', 'zh')).extended).toBe('另含常规时段以外：美东前一晚 下午 09:00 至 下午 08:00，共 23 小时（夜盘、盘前、盘后）');
+    expect(zh.sessionHints(createClock('24h', 'zh')).early).toContain('美东周日（自 18:00 起）至周四 20:00–21:00');
     expect(en.tifHints(createClock('12h', 'en')).DAY).toContain('08:00 PM ET with extended hours');
     expect(zh.tifHints(createClock('12h', 'zh')).DAY).toContain('美东 下午 08:00');
   });

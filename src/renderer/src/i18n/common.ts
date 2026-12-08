@@ -201,10 +201,12 @@ export const useCommon = createMessages({
       unresponsiveCancel: (app: string) => `${app} is not responding: the cancel may not reach IBKR.`,
     },
     readOnlyApiHint: (path: string) => `Turn off “Read-Only API” in ${path} to trade.`,
-    /** IB's 10329: the API precautions block directly routed orders (the overnight-only session). */
-    directRouteHint: (path: string) => `Overnight-only orders go directly to IBKR's OVERNIGHT venue: turn on “Bypass Redirect Order warning for Stock API orders” in ${path} to send them.`,
+    /** IB's 10329: the API precautions block directly routed orders (a route chosen in Advanced). */
+    directRouteHint: (path: string) => `Directly routed orders are held back by the API precautions: turn on “Bypass Redirect Order warning for Stock API orders” in ${path} to send them.`,
+    /** IB's 10378: it refuses Early + Day (includeEarly) for this order. */
+    earlyDayRefusedHint: 'IBKR does not take this order as Early + Day: choose Early or Extended hours.',
     /** Trading sessions (order ticket, review, orders list). */
-    sessions: { regular: 'Regular hours', extended: 'Extended hours', overnight: 'Overnight', overnightDay: 'Overnight + Day' } as Record<TradingSession, string>,
+    sessions: { regular: 'Regular hours', extended: 'Extended hours', early: 'Early', earlyDay: 'Early + Day' } as Record<TradingSession, string>,
     renderFailed: 'This area failed to display',
     retry: 'Retry',
   },
@@ -367,8 +369,9 @@ export const useCommon = createMessages({
       unresponsiveCancel: (app: string) => `${app} 无响应：撤单请求可能无法送达 IBKR。`,
     },
     readOnlyApiHint: (path: string) => `如需交易，请在 ${path} 中关闭 “Read-Only API”。`,
-    directRouteHint: (path: string) => `仅夜盘订单会直接发往 IBKR 的 OVERNIGHT 场所：如需发送，请在 ${path} 中勾选 “Bypass Redirect Order warning for Stock API orders”。`,
-    sessions: { regular: '常规时段', extended: '盘前盘后', overnight: '夜盘', overnightDay: '夜盘 + 日盘' } as Record<TradingSession, string>,
+    directRouteHint: (path: string) => `直接路由的订单被 API 预防设置拦截：如需发送，请在 ${path} 中勾选 “Bypass Redirect Order warning for Stock API orders”。`,
+    earlyDayRefusedHint: 'IBKR 不接受此订单使用“Early + 日盘”时段：请改选“Early 时段”或“延长时段”。',
+    sessions: { regular: '常规时段', extended: '延长时段', early: 'Early 时段', earlyDay: 'Early + 日盘' } as Record<TradingSession, string>,
     renderFailed: '此区域显示出错',
     retry: '重试',
   },

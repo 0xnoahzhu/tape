@@ -216,7 +216,7 @@ const en = {
   defaultQty: 'Default order size',
   defaultQtyD: 'Stocks, ETFs and the like; options, futures and warrants start at 1 contract',
   outsideRth: 'Allow outside RTH by default',
-  outsideRthD: 'New orders start in Extended hours (pre-market and after-hours) instead of Regular hours',
+  outsideRthD: 'New orders start in Extended hours (US stocks: 21:00 the evening before to 20:00 ET, 23 hours) instead of Regular hours',
 
   // Notifications
   notifDesc:
@@ -640,8 +640,8 @@ const zh: typeof en = {
 
   defaultQty: '默认下单数量',
   defaultQtyD: '适用于股票、ETF 等；期权、期货和权证默认 1 张合约',
-  outsideRth: '默认允许盘前盘后',
-  outsideRthD: '新订单的交易时段默认为盘前盘后，而不是常规时段',
+  outsideRth: '默认允许常规时段以外交易',
+  outsideRthD: '新订单的交易时段默认为延长时段（美股：美东前一晚 21:00 至 20:00，共 23 小时），而不是常规时段',
 
   notifDesc: '所有通知都会显示在右上角铃铛里。下面的开关控制是否同时推送到 macOS / Windows 系统通知中心，默认全部开启，应用在后台时也能收到。',
   rules: {

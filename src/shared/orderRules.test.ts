@@ -125,12 +125,13 @@ describe('order types', () => {
 });
 
 describe('fill attributes', () => {
-  it('takes all or none for stocks and options outside the overnight sessions', () => {
+  it('takes all or none for stocks and options', () => {
     expect(p({ allOrNone: true })).toEqual([]);
     expect(p({ allOrNone: true, contract: OPT })).toEqual([]);
     expect(p({ allOrNone: true, contract: MES })).toEqual(['aonInstrument']);
     expect(p({ allOrNone: true, contract: BAG })).toEqual(['aonInstrument']);
-    expect(p({ allOrNone: true, session: 'overnightDay' })).toEqual(['aonSession']);
+    expect(p({ allOrNone: true, session: 'extended' })).toEqual([]);
+    expect(p({ allOrNone: true, session: 'earlyDay' })).toEqual(['aonSession']);
     expect(p({ allOrNone: true, displaySize: 5 })).toEqual(['aonIceberg']);
     expect(p({ allOrNone: true, algo: { strategy: 'Adaptive', params: { adaptivePriority: 'Normal' } } })).toEqual(['aonAlgo']);
     // The parent of a bracket may be AON (its children are sent without it).
@@ -163,12 +164,12 @@ describe('fill attributes', () => {
     expect(p({ discretionaryAmt: -1 })).toEqual(['discretionaryAmt']);
   });
 
-  it('refuses sweep to fill and discretion overnight, and hidden opening orders', () => {
-    // Overnight: sweep 10267 / 201, discretion 201 (overnight + day) or dropped (overnight venue).
-    expect(p({ sweepToFill: true, session: 'overnight', outsideRth: true })).toContain('sweepSession');
-    expect(p({ sweepToFill: true, session: 'overnightDay', outsideRth: true })).toContain('sweepSession');
-    expect(p({ discretionaryAmt: 0.05, session: 'overnight', outsideRth: true })).toContain('discretionarySession');
-    expect(p({ discretionaryAmt: 0.05, session: 'overnightDay', outsideRth: true })).toContain('discretionarySession');
+  it('takes sweep to fill and discretion in extended hours, and refuses hidden opening orders', () => {
+    // Early sessions (IB on the overnight venues they replace): sweep 10267 / 201, discretion 201 or dropped.
+    for (const session of ['early', 'earlyDay'] as const) {
+      expect(p({ sweepToFill: true, session })).toContain('sweepSession');
+      expect(p({ discretionaryAmt: 0.05, session })).toContain('discretionarySession');
+    }
     expect(p({ sweepToFill: true, discretionaryAmt: 0.05, session: 'extended', outsideRth: true })).toEqual([]);
     // 201 "Only DAY/LIMIT allowed for hidden order" (GTC and GTD were accepted).
     expect(p({ hidden: true, tif: 'OPG' })).toEqual(['hiddenTif']);
@@ -201,7 +202,7 @@ describe('algos', () => {
     expect(p({ algo: adaptive, contract: OPT })).toEqual([]);
     expect(p({ algo: adaptive, contract: MES })).toEqual([]);
     expect(p({ algo: adaptive, session: 'extended' })).toEqual(['algoSession']);
-    expect(p({ algo: adaptive, session: 'overnightDay' })).toEqual(['algoSession']);
+    expect(p({ algo: adaptive, session: 'earlyDay' })).toEqual(['algoSession']);
     expect(p({ algo: adaptive, orderType: 'STP', stopPrice: 400 })).toEqual(['algoType']);
     expect(p({ algo: adaptive, route: 'NASDAQ' })).toEqual(['algoRoute']);
     // VWAP is for stocks (439 on options), MinImpact for options.
@@ -347,9 +348,10 @@ describe('routing, combos and cash quantity', () => {
     expect(p({ route: 'SMART' })).toEqual([]);
     expect(p({ route: 'NASDAQ', contract: OPT })).toEqual(['routeInstrument']);
     expect(p({ route: 'OVERNIGHT' })).toEqual(['routeName']);
+    expect(p({ route: 'EARLY' })).toEqual(['routeName']);
+    expect(p({ route: 'NASDAQ', session: 'early' })).toEqual(['routeSession']);
     expect(p({ route: 'nasdaq' })).toEqual(['routeName']);
     expect(orderProblems({ ...lmt, route: 'ISLAND' }, { validExchanges: ['SMART', 'NASDAQ', 'ARCA'] })).toEqual(['routeExchange']);
-    expect(p({ route: 'NASDAQ', session: 'overnight' })).toEqual(['routeSession']);
     expect(p({ route: 'NASDAQ', orderType: 'MIDPRICE' })).toEqual(['routeType']);
   });
 
@@ -391,10 +393,11 @@ describe('problem texts and fields', () => {
   });
 
   it('names the problems a choice can resolve', () => {
-    const req = { ...lmt, allOrNone: true, displaySize: 5, session: 'overnightDay' as const };
-    expect(problemsInvolving(req, 'iceberg')).toEqual(['aonIceberg']);
-    expect(problemsInvolving(req, 'allOrNone')).toEqual(['aonSession', 'aonIceberg']);
+    const req = { ...lmt, allOrNone: true, displaySize: 5, hidden: true };
+    expect(problemsInvolving(req, 'iceberg')).toEqual(['aonIceberg', 'hiddenIceberg']);
+    expect(problemsInvolving(req, 'allOrNone')).toEqual(['aonIceberg']);
     expect(problemsInvolving(req, 'algo')).toEqual([]);
+    expect(problemsInvolving({ ...lmt, allOrNone: true, displaySize: 5, session: 'earlyDay' }, 'allOrNone')).toEqual(['aonSession', 'aonIceberg']);
   });
 });
 

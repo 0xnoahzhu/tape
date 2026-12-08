@@ -9,6 +9,7 @@ import { ORDER_UNCONFIRMED_MESSAGE } from '@shared/ipc';
 import {
   CANCEL_ALL_NO_LIST_MESSAGE,
   CONNECTION_CHANGED_MESSAGE,
+  EARLY_NEEDS_UPGRADE,
   createOrderService,
   GATEWAY_UNRESPONSIVE_MESSAGE,
   IB_LINK_LOST_MESSAGE,
@@ -419,33 +420,43 @@ describe('OrderService', () => {
 
   it('keeps a working order in its trading session', async () => {
     const t = await loaded();
-    // IB reports an includeOvernight order with TIF "OVERNIGHT + DAY".
-    t.emit('openOrder', 40, ibAapl, lmt(40, CLIENT_ID, { tif: 'OVERNIGHT + DAY' as never, includeOvernight: true, outsideRth: true }), { status: 'PreSubmitted' });
+    // An Early + Day order: includeEarly (IB reported the Overnight + Day it replaced as TIF "OVERNIGHT + DAY").
+    t.emit('openOrder', 40, ibAapl, lmt(40, CLIENT_ID, { tif: 'EARLY + DAY' as never, includeEarly: true, outsideRth: true }), { status: 'PreSubmitted' });
+    expect(t.svc.getOrders().find((o) => o.orderId === 40)).toMatchObject({ tif: 'DAY', session: 'earlyDay' });
     await expect(t.svc.modify(40, { ...req, limitPrice: 225 })).rejects.toThrow('Order #40 cannot move to another trading session (IB refuses it); cancel it and place a new order');
     expect(t.calls).toEqual([]);
-    const m = t.svc.modify(40, { ...req, limitPrice: 225, session: 'overnightDay' });
+    const m = t.svc.modify(40, { ...req, limitPrice: 225, session: 'earlyDay' });
     await tick();
     expect(t.calls[0][0]).toBe('placeOrder');
-    expect(t.calls[0][3]).toMatchObject({ lmtPrice: 225, tif: 'DAY', includeOvernight: true, outsideRth: true });
-    t.emit('openOrder', 40, ibAapl, lmt(40, CLIENT_ID, { lmtPrice: 225, tif: 'OVERNIGHT + DAY' as never, includeOvernight: true, outsideRth: true }), { status: 'PreSubmitted' });
+    expect(t.calls[0][3]).toMatchObject({ lmtPrice: 225, tif: 'DAY', includeEarly: true, outsideRth: true });
+    t.emit('openOrder', 40, ibAapl, lmt(40, CLIENT_ID, { lmtPrice: 225, tif: 'EARLY + DAY' as never, includeEarly: true, outsideRth: true }), { status: 'PreSubmitted' });
     await expect(m).resolves.toEqual({ confirmed: true });
-    expect(t.svc.getOrders().find((o) => o.orderId === 40)).toMatchObject({ limitPrice: 225, tif: 'DAY', session: 'overnightDay' });
+    expect(t.svc.getOrders().find((o) => o.orderId === 40)).toMatchObject({ limitPrice: 225, tif: 'DAY', session: 'earlyDay' });
   });
 
-  it('modifies an overnight-only order with an empty TIF', async () => {
+  it('modifies an Early-only order on the EARLY venue with an empty TIF', async () => {
     const t = await loaded();
-    const ibOvernight: Contract = { ...ibAapl, exchange: 'OVERNIGHT', primaryExch: 'NASDAQ' };
-    // IB reports the order's TIF as "OVERNIGHT" and answers 462 to DAY or 10052 to "OVERNIGHT" on modify.
-    t.emit('openOrder', 42, ibOvernight, lmt(42, CLIENT_ID, { lmtPrice: 1, tif: 'OVERNIGHT' as never }), { status: 'PreSubmitted' });
-    expect(t.svc.getOrders().find((o) => o.orderId === 42)).toMatchObject({ session: 'overnight', tif: 'DAY' });
+    const ibEarly: Contract = { ...ibAapl, exchange: 'EARLY', primaryExch: 'NASDAQ' };
+    // IB reported the overnight-venue order it replaced with TIF "OVERNIGHT" and answered 462 to DAY on modify.
+    t.emit('openOrder', 42, ibEarly, lmt(42, CLIENT_ID, { lmtPrice: 1, tif: 'EARLY' as never }), { status: 'PreSubmitted' });
+    expect(t.svc.getOrders().find((o) => o.orderId === 42)).toMatchObject({ session: 'early', tif: 'DAY' });
     const contract = { ...stock('AAPL'), conId: 265598, primaryExchange: 'NASDAQ' };
-    const m = t.svc.modify(42, { ...req, contract, limitPrice: 1.01, session: 'overnight' });
+    const m = t.svc.modify(42, { ...req, contract, limitPrice: 1.01, session: 'early' });
     await tick();
     expect(t.calls[0][0]).toBe('placeOrder');
-    expect(t.calls[0][2]).toMatchObject({ exchange: 'OVERNIGHT', primaryExch: 'NASDAQ' });
+    expect(t.calls[0][2]).toMatchObject({ exchange: 'EARLY', primaryExch: 'NASDAQ' });
     expect(t.calls[0][3]).toMatchObject({ lmtPrice: 1.01, tif: '' });
-    t.emit('openOrder', 42, ibOvernight, lmt(42, CLIENT_ID, { lmtPrice: 1.01, tif: 'OVERNIGHT' as never }), { status: 'PreSubmitted' });
+    expect(t.calls[0][3]).not.toHaveProperty('includeEarly');
+    t.emit('openOrder', 42, ibEarly, lmt(42, CLIENT_ID, { lmtPrice: 1.01, tif: 'EARLY' as never }), { status: 'PreSubmitted' });
     await expect(m).resolves.toEqual({ confirmed: true });
+  });
+
+  it('refuses the Early sessions on a TWS / IB Gateway older than 10.53 (no EARLY venue, no includeEarly)', async () => {
+    const t = await loaded();
+    t.setHealth({ serverVersion: 193 } as never);
+    await expect(t.svc.place({ ...req, session: 'earlyDay' })).rejects.toThrow(EARLY_NEEDS_UPGRADE);
+    await expect(t.svc.place({ ...req, session: 'early' })).rejects.toThrow(EARLY_NEEDS_UPGRADE);
+    expect(t.calls).toEqual([]);
   });
 
   it('changes the TIF of a working order only as IB allows', async () => {
@@ -473,18 +484,6 @@ describe('OrderService', () => {
     await vi.advanceTimersByTimeAsync(500);
     await expect(gtc).resolves.toEqual({ confirmed: true });
     await expect(t.svc.modify(41, { ...req, tif: 'OPG' })).rejects.toThrow('from GTC to OPG');
-  });
-
-  it('looks up the primary exchange the OVERNIGHT venue needs', async () => {
-    const t = await loaded();
-    const p = t.svc.place({ ...req, session: 'overnight', limitPrice: 1 });
-    await tick();
-    expect(t.calls[0][0]).toBe('placeOrder');
-    // getInfo knows no primary exchange here: the order goes out with the conId alone.
-    expect(t.calls[0][2]).toMatchObject({ exchange: 'OVERNIGHT', conId: 265598 });
-    t.error(50, 10329, 'This order will be directly routed to OVERNIGHT. Restriction is specified in Precautionary Settings of Global Configuration/API.');
-    await expect(p).rejects.toThrow('This order will be directly routed to OVERNIGHT. Restriction is specified in Precautionary Settings of Global Configuration/API. (10329)');
-    expect(t.notices.at(-1)?.body.en).toBe('This order will be directly routed to OVERNIGHT. Restriction is specified in Precautionary Settings of Global Configuration/API. (10329)');
   });
 
   it('names only its own order by an id that another client also uses', async () => {

@@ -46,15 +46,17 @@ describe('nyDayStart', () => {
 });
 
 describe('usStockSession', () => {
-  it("adds IB's overnight session from Sunday 20:00 to Friday 03:50", () => {
+  it('adds the night from 20:00 (Sunday 18:00) until pre-market at 04:00', () => {
     expect(usStockSession(et(24, '10:00'))).toBe('regular');
     expect(usStockSession(et(24, '19:59'))).toBe('post');
-    expect(usStockSession(et(24, '20:00'))).toBe('overnight'); // Tuesday evening
-    expect(usStockSession(et(25, '03:49'))).toBe('overnight');
-    expect(usStockSession(et(25, '03:50'))).toBe('closed');
+    expect(usStockSession(et(24, '20:00'))).toBe('overnight'); // Tuesday evening: IB's Early hour
+    expect(usStockSession(et(24, '21:00'))).toBe('overnight'); // the exchanges' night session
+    expect(usStockSession(et(25, '03:59'))).toBe('overnight');
+    expect(usStockSession(et(25, '04:00'))).toBe('pre');
     expect(usStockSession(et(27, '20:30'))).toBe('closed'); // Friday evening
     expect(usStockSession(et(28, '02:00'))).toBe('closed'); // Saturday
-    expect(usStockSession(et(29, '20:00'))).toBe('overnight'); // Sunday evening
+    expect(usStockSession(et(29, '17:59'))).toBe('closed'); // Sunday afternoon
+    expect(usStockSession(et(29, '18:00'))).toBe('overnight'); // Sunday's Early session
     expect(usStockSession(et(30, '01:00'))).toBe('overnight'); // Monday morning
   });
 

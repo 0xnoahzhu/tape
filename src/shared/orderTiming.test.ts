@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { option, stock } from './contract';
 import {
+  earlyEligible,
   ibEasternTime,
   isTimingProblem,
   nyDaysUntil,
-  overnightEligible,
   parseIbDateTime,
   sessionOf,
   sessionOutsideRth,
@@ -27,19 +27,18 @@ describe('sessions', () => {
   it('derives the session of data without one from outsideRth', () => {
     expect(sessionOf({ outsideRth: true })).toBe('extended');
     expect(sessionOf({ outsideRth: false })).toBe('regular');
-    expect(sessionOf({ session: 'overnightDay', outsideRth: false })).toBe('overnightDay');
+    expect(sessionOf({ session: 'earlyDay', outsideRth: false })).toBe('earlyDay');
   });
 
-  it('sets outsideRth for the sessions with pre-market and after-hours', () => {
-    expect(['regular', 'extended', 'overnight', 'overnightDay'].map((s) => sessionOutsideRth(s as never))).toEqual([false, true, false, true]);
+  it('sets outsideRth for the sessions outside regular hours', () => {
+    expect(['regular', 'extended', 'early', 'earlyDay'].map((s) => sessionOutsideRth(s as never))).toEqual([false, true, false, true]);
   });
 
-  it('offers the overnight sessions for US stocks and ETFs only', () => {
-    expect(overnightEligible(AAPL)).toBe(true);
-    expect(overnightEligible(stock('SPY'))).toBe(true);
-    expect(overnightEligible(OPT)).toBe(false);
-    expect(overnightEligible({ secType: 'FUT', currency: 'USD' })).toBe(false);
-    expect(overnightEligible({ secType: 'STK', currency: 'EUR' })).toBe(false);
+  it('offers the Early sessions for US stocks and ETFs only', () => {
+    expect(earlyEligible(AAPL)).toBe(true);
+    expect(earlyEligible(OPT)).toBe(false);
+    expect(earlyEligible({ secType: 'FUT', currency: 'USD' })).toBe(false);
+    expect(earlyEligible({ secType: 'STK', currency: 'EUR' })).toBe(false);
   });
 });
 
@@ -52,8 +51,9 @@ describe('timingProblems', () => {
     expect(problems({ tif: 'FOK', contract: OPT })).toEqual([]);
     expect(problems({ tif: 'OPG', orderType: 'MKT' })).toEqual([]);
     expect(problems({ session: 'extended', tif: 'GTC' })).toEqual([]);
-    expect(problems({ session: 'overnight' })).toEqual([]);
-    expect(problems({ session: 'overnightDay' })).toEqual([]);
+    // IBKR: "Only Early or Early + Day Limit orders" (sent as DAY).
+    expect(problems({ session: 'early' })).toEqual([]);
+    expect(problems({ session: 'earlyDay' })).toEqual([]);
   });
 
   it('refuses what IB rejected or ignores', () => {
@@ -63,13 +63,13 @@ describe('timingProblems', () => {
     expect(problems({ tif: 'IOC', session: 'extended' })).toEqual(['regularHoursTif']);
     expect(problems({ tif: 'GTD' })).toEqual(['gtdTime']);
     expect(problems({ tif: 'GTD', goodTill: NOW })).toEqual(['gtdTime']);
-    expect(problems({ session: 'overnightDay', tif: 'GTC' })).toEqual(['overnightTif']);
-    expect(problems({ session: 'overnightDay', orderType: 'STP' })).toEqual(['overnightType']);
-    expect(problems({ session: 'overnight', bracket: true })).toEqual(['overnightBracket']);
-    // IB answered 201 "… not supported for this combination of exchange and security type".
-    expect(problems({ session: 'overnightDay', iceberg: true })).toEqual(['overnightIceberg']);
-    expect(problems({ session: 'overnightDay', condition: true })).toEqual(['overnightCondition']);
-    expect(problems({ session: 'overnight', goodAfter: true })).toEqual(['overnightGoodAfter']);
+    expect(problems({ session: 'earlyDay', tif: 'GTC' })).toEqual(['earlyTif']);
+    expect(problems({ session: 'earlyDay', orderType: 'STP' })).toEqual(['earlyType']);
+    expect(problems({ session: 'early', bracket: true })).toEqual(['earlyBracket']);
+    // IB answered 201 "… not supported for this combination of exchange and security type" on the overnight venues.
+    expect(problems({ session: 'earlyDay', iceberg: true })).toEqual(['earlyIceberg']);
+    expect(problems({ session: 'earlyDay', condition: true })).toEqual(['earlyCondition']);
+    expect(problems({ session: 'early', goodAfter: true })).toEqual(['earlyGoodAfter']);
     expect(problems({ session: 'extended', iceberg: true, condition: true, goodAfter: true })).toEqual([]);
     // Bracket children take the parent's TIF; IB rejects a stop with IOC or FOK.
     expect(problems({ tif: 'IOC', bracket: true })).toEqual(['bracketTif']);
@@ -77,8 +77,9 @@ describe('timingProblems', () => {
     expect(problems({ tif: 'FOK', contract: OPT, bracket: true })).toEqual(['bracketTif']);
     expect(problems({ tif: 'GTC', bracket: true })).toEqual([]);
     expect(problems({ tif: 'GTD', goodTill: NOW + 60_000, bracket: true })).toEqual([]);
-    expect(problems({ session: 'overnight', contract: OPT, orderType: 'MKT', tif: 'FOK' })).toEqual(['overnightInstrument', 'overnightType', 'overnightTif']);
-    expect(timingProblem({ ...base, session: 'overnight', orderType: 'MKT' }, NOW)).toBe('overnightType');
+    expect(problems({ session: 'earlyDay', tif: 'GTD' })).toEqual(['earlyTif', 'gtdTime']);
+    expect(problems({ session: 'early', contract: OPT, orderType: 'MKT', tif: 'FOK' })).toEqual(['earlyInstrument', 'earlyType', 'earlyTif']);
+    expect(timingProblem({ ...base, session: 'early', orderType: 'MKT' }, NOW)).toBe('earlyType');
   });
 
   it('names a problem as such', () => {
@@ -90,33 +91,34 @@ describe('timingProblems', () => {
 
 describe('unavailableReason', () => {
   it('blames only the choices a problem depends on', () => {
-    // A market order in the overnight session: DAY is still fine, GTC conflicts with the session.
-    const x: TimingInput = { ...base, session: 'overnight', orderType: 'MKT' };
-    expect(unavailableReason(x, 'tif', 'DAY')).toBeNull();
-    expect(unavailableReason(x, 'tif', 'GTC')).toBe('overnightTif');
-    expect(unavailableReason(x, 'orderType', 'LMT')).toBeNull();
-    expect(unavailableReason(x, 'orderType', 'STP')).toBe('overnightType');
+    // An extended-hours order: GTC is still fine, IOC conflicts with the session.
+    const x: TimingInput = { ...base, session: 'extended' };
+    expect(unavailableReason(x, 'tif', 'GTC')).toBeNull();
+    expect(unavailableReason(x, 'tif', 'IOC')).toBe('regularHoursTif');
+    expect(unavailableReason(x, 'orderType', 'STP')).toBeNull();
     expect(unavailableReason(x, 'session', 'regular')).toBeNull();
+    // A market order in the Early session: DAY is still fine, GTC conflicts with the session.
+    const early: TimingInput = { ...base, session: 'early', orderType: 'MKT' };
+    expect(unavailableReason(early, 'tif', 'DAY')).toBeNull();
+    expect(unavailableReason(early, 'tif', 'GTC')).toBe('earlyTif');
+    expect(unavailableReason(early, 'orderType', 'LMT')).toBeNull();
+    expect(unavailableReason(early, 'orderType', 'STP')).toBe('earlyType');
+    expect(unavailableReason(early, 'session', 'regular')).toBeNull();
   });
 
   it('disables the sessions and TIFs that conflict with the order', () => {
-    expect(unavailableReason({ ...base, orderType: 'MKT' }, 'session', 'overnightDay')).toBe('overnightType');
-    expect(unavailableReason({ ...base, tif: 'GTC' }, 'session', 'overnight')).toBe('overnightTif');
-    expect(unavailableReason({ ...base, contract: OPT }, 'session', 'overnight')).toBe('overnightInstrument');
+    expect(unavailableReason(base, 'session', 'early')).toBeNull();
+    expect(unavailableReason({ ...base, tif: 'GTC' }, 'session', 'earlyDay')).toBe('earlyTif');
+    expect(unavailableReason({ ...base, contract: OPT }, 'session', 'early')).toBe('earlyInstrument');
+    expect(unavailableReason({ ...base, bracket: true }, 'session', 'early')).toBe('earlyBracket');
     expect(unavailableReason({ ...base, tif: 'OPG' }, 'session', 'extended')).toBe('regularHoursTif');
     expect(unavailableReason(base, 'tif', 'FOK')).toBe('fokInstrument');
     expect(unavailableReason({ ...base, session: 'extended' }, 'tif', 'IOC')).toBe('regularHoursTif');
     expect(unavailableReason({ ...base, orderType: 'TRAIL' }, 'tif', 'OPG')).toBe('opgType');
     expect(unavailableReason({ ...base, tif: 'OPG' }, 'orderType', 'STP LMT')).toBe('opgType');
-    expect(unavailableReason({ ...base, session: 'overnightDay' }, 'bracket', true)).toBe('overnightBracket');
     expect(unavailableReason({ ...base, tif: 'IOC' }, 'bracket', true)).toBe('bracketTif');
     expect(unavailableReason({ ...base, bracket: true }, 'tif', 'OPG')).toBe('bracketTif');
     expect(unavailableReason({ ...base, bracket: true }, 'tif', 'GTC')).toBeNull();
-    expect(unavailableReason({ ...base, session: 'overnightDay' }, 'iceberg', true)).toBe('overnightIceberg');
-    expect(unavailableReason({ ...base, session: 'overnight' }, 'condition', true)).toBe('overnightCondition');
-    expect(unavailableReason({ ...base, session: 'overnightDay' }, 'goodAfter', true)).toBe('overnightGoodAfter');
-    expect(unavailableReason({ ...base, session: 'overnightDay' }, 'iceberg', false)).toBeNull();
-    expect(unavailableReason({ ...base, iceberg: true }, 'session', 'overnightDay')).toBe('overnightIceberg');
     expect(unavailableReason({ ...base, iceberg: true }, 'session', 'extended')).toBeNull();
     // An expiry still to be entered does not disable GTD.
     expect(unavailableReason(base, 'tif', 'GTD')).toBeNull();
@@ -175,12 +177,12 @@ describe('time zones', () => {
 });
 
 describe('timingText', () => {
-  const sessions = { regular: 'Regular hours', extended: 'Extended hours', overnight: 'Overnight', overnightDay: 'Overnight + Day' };
+  const sessions = { regular: 'Regular hours', extended: 'Extended hours', early: 'Early', earlyDay: 'Early + Day' };
 
   it('adds the session and the GTD expiry to the TIF', () => {
     expect(timingText({ tif: 'DAY', outsideRth: false }, sessions)).toBe('DAY');
     expect(timingText({ tif: 'GTC', outsideRth: true }, sessions)).toBe('GTC · Extended hours');
-    expect(timingText({ tif: 'DAY', session: 'overnightDay', outsideRth: true }, sessions)).toBe('DAY · Overnight + Day');
+    expect(timingText({ tif: 'DAY', session: 'earlyDay', outsideRth: true }, sessions)).toBe('DAY · Early + Day');
     expect(timingText({ tif: 'GTD', goodTillDate: '20261009 16:00:00 US/Eastern' }, sessions)).toBe('GTD 10/09 16:00 ET');
     expect(timingText({ tif: 'GTD', goodTillDate: '20261009-20:00:00', session: 'extended' }, sessions)).toBe('GTD 10/09 16:00 ET · Extended hours');
     expect(timingText({ tif: 'GTD', goodTillDate: 'whenever' }, sessions)).toBe('GTD whenever');

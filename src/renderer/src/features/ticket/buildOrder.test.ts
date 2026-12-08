@@ -48,7 +48,7 @@ const labels: ReviewLabels = {
   buy: 'Buy',
   sell: 'Sell',
   orderTypes: { LMT: 'Limit', MKT: 'Market', STP: 'Stop', 'STP LMT': 'Stop limit', TRAIL: 'Trail' } as ReviewLabels['orderTypes'],
-  sessions: { regular: 'Regular hours', extended: 'Extended hours', overnight: 'Overnight', overnightDay: 'Overnight + Day' },
+  sessions: { regular: 'Regular hours', extended: 'Extended hours', early: 'Early', earlyDay: 'Early + Day' },
   clock: CLOCK_24H,
   extras: { bracket: ' · with bracket', conditional: ' · conditional', iceberg: ' · iceberg', goodAfter: (t) => ` · GAT ${t}` },
 };
@@ -112,9 +112,6 @@ describe('buildOrderRequest: order types', () => {
 
   it('sends the session with its outsideRth flag', () => {
     expect(ok(build({ session: 'extended' }))).toMatchObject({ session: 'extended', outsideRth: true });
-    expect(ok(build({ session: 'overnight' }))).toMatchObject({ session: 'overnight', outsideRth: false });
-    // IB turns outside RTH on by itself for overnight + day; sending it keeps modifications equal.
-    expect(ok(build({ session: 'overnightDay' }))).toMatchObject({ session: 'overnightDay', outsideRth: true });
   });
 });
 
@@ -166,21 +163,25 @@ describe('buildOrderRequest: time in force and session', () => {
     expect(ok(at({ tif: 'IOC', bracket: true, modifyingOrderId: 12 })).tif).toBe('IOC');
   });
 
-  it('takes DAY limit orders on US stocks in the overnight sessions', () => {
-    for (const session of ['overnight', 'overnightDay'] as const) {
+  it('takes DAY limit orders on US stocks in the Early sessions', () => {
+    for (const session of ['early', 'earlyDay'] as const) {
       expect(ok(at({ session })).session).toBe(session);
-      expect(at({ session, orderType: 'MKT' })).toEqual({ ok: false, error: 'overnightType' });
-      expect(at({ session, tif: 'GTC' })).toEqual({ ok: false, error: 'overnightTif' });
-      expect(at({ session, tif: 'IOC' })).toEqual({ ok: false, error: 'overnightTif' });
-      expect(at({ session, bracket: true })).toEqual({ ok: false, error: 'overnightBracket' });
-      expect(at({ session, iceberg: true, iceQty: '50' })).toEqual({ ok: false, error: 'overnightIceberg' });
-      expect(at({ session, condition: true })).toEqual({ ok: false, error: 'overnightCondition' });
-      expect(at({ session, goodAfter: true })).toEqual({ ok: false, error: 'overnightGoodAfter' });
-      expect(at({ session, limitPrice: 4.25 }, monday10, OPT)).toEqual({ ok: false, error: 'overnightInstrument' });
-      expect(at({ session }, monday10, { ...stock('SAP'), exchange: 'IBIS', currency: 'EUR' })).toEqual({ ok: false, error: 'overnightInstrument' });
+      expect(ok(at({ session, modifyingOrderId: 12 })).session).toBe(session);
+      expect(at({ session, orderType: 'MKT' })).toEqual({ ok: false, error: 'earlyType' });
+      expect(at({ session, tif: 'GTC' })).toEqual({ ok: false, error: 'earlyTif' });
+      expect(at({ session, tif: 'IOC' })).toEqual({ ok: false, error: 'earlyTif' });
+      expect(at({ session, bracket: true })).toEqual({ ok: false, error: 'earlyBracket' });
+      expect(at({ session, iceberg: true, iceQty: '50' })).toEqual({ ok: false, error: 'earlyIceberg' });
+      expect(at({ session, condition: true })).toEqual({ ok: false, error: 'earlyCondition' });
+      expect(at({ session, goodAfter: true })).toEqual({ ok: false, error: 'earlyGoodAfter' });
+      expect(at({ session, limitPrice: 4.25 }, monday10, OPT)).toEqual({ ok: false, error: 'earlyInstrument' });
+      expect(at({ session }, monday10, { ...stock('SAP'), exchange: 'IBIS', currency: 'EUR' })).toEqual({ ok: false, error: 'earlyInstrument' });
     }
     // Modifying drops the bracket, so it does not count.
-    expect(ok(at({ session: 'overnightDay', bracket: true, modifyingOrderId: 12 })).bracket).toBeUndefined();
+    expect(ok(at({ session: 'earlyDay', bracket: true, modifyingOrderId: 12 })).bracket).toBeUndefined();
+    // IB turns outside RTH on by itself for Early + Day; sending it keeps modifications equal.
+    expect(ok(at({ session: 'early' }))).toMatchObject({ session: 'early', outsideRth: false });
+    expect(ok(at({ session: 'earlyDay' }))).toMatchObject({ session: 'earlyDay', outsideRth: true });
   });
 });
 
@@ -324,7 +325,7 @@ describe('review rows', () => {
     expect(rows.find((x) => x.label === 'Take profit / Stop loss')?.value).toBe('103.00 / 98.00');
   });
 
-  it('shows the GTD expiry and the overnight sessions', () => {
+  it('shows the GTD expiry and the session', () => {
     const tif = (patch: Partial<TicketState>) => {
       const r = buildOrderRequest({ contract: AAPL, ticket: ticket(patch), market: mkt, now: Date.UTC(2026, 9, 5, 14), timeFormat: '24h' });
       if (!r.ok) throw new Error(r.error);
@@ -332,8 +333,7 @@ describe('review rows', () => {
     };
     expect(tif({ tif: 'GTD', goodTill: '2026-10-09T16:00' })).toBe('GTD 10/09 16:00 ET');
     expect(tif({ tif: 'GTD', goodTill: '2026-10-09T16:00', session: 'extended' })).toBe('GTD 10/09 16:00 ET · Extended hours');
-    expect(tif({ session: 'overnightDay' })).toBe('DAY · Overnight + Day');
-    expect(tif({ session: 'overnight' })).toBe('DAY · Overnight');
+    expect(tif({ session: 'extended' })).toBe('DAY · Extended hours');
   });
 
   it('writes the GTD expiry in the clock format', () => {

@@ -199,19 +199,28 @@ function adjustedStop(order: Order): AdjustedStop | undefined {
   return a;
 }
 
-/** IB's TIF of SMART orders with includeOvernight. */
-const OVERNIGHT_DAY_TIF = 'OVERNIGHT + DAY';
-/** IB's TIF of orders on the OVERNIGHT venue (sent as DAY). */
-const OVERNIGHT_TIF = 'OVERNIGHT';
+/**
+ * IB's TIFs of its Early sessions (23x5, December 6, 2026): "EARLY" (20:00–21:00 ET) and "EARLY + DAY",
+ * which replaced "OVERNIGHT" (the former OVERNIGHT venue) and "OVERNIGHT + DAY" (includeOvernight).
+ * Compared without spaces and case, as IB's exact spelling of the new ones is not documented.
+ */
+const EARLY_TIFS = new Set(['EARLY', 'OVERNIGHT']);
+const EARLY_DAY_TIFS = new Set(['EARLY+DAY', 'OVERNIGHT+DAY']);
+const tifKey = (tif: string) => tif.replace(/\s+/g, '').toUpperCase();
+const isEarlyTif = (tif: string) => EARLY_TIFS.has(tifKey(tif)) || EARLY_DAY_TIFS.has(tifKey(tif));
+
+/** IB's venue of the Early-only session, and the former overnight venue it replaced. */
+const isEarlyVenue = (exchange: string | undefined) => exchange === 'EARLY' || exchange === 'OVERNIGHT';
 
 /**
- * The trading session of an IB order: the OVERNIGHT venue, includeOvernight ("OVERNIGHT + DAY"),
- * or outsideRth. IB ignores outsideRth for IOC, FOK and OPG (and reports it set for IOC / FOK).
+ * The trading session of an IB order: the EARLY venue (or the former OVERNIGHT one), includeEarly
+ * (or the former includeOvernight), an Early TIF, or outsideRth. IB ignores outsideRth for IOC,
+ * FOK and OPG (and reports it set for IOC / FOK).
  */
 export function ibOrderSession(contract: Contract, order: Order): TradingSession {
   const tif = String(order.tif ?? '');
-  if (contract.exchange === 'OVERNIGHT' || tif === OVERNIGHT_TIF) return 'overnight';
-  if (order.includeOvernight || tif === OVERNIGHT_DAY_TIF) return 'overnightDay';
+  if (isEarlyVenue(contract.exchange) || EARLY_TIFS.has(tifKey(tif))) return 'early';
+  if (order.includeEarly || order.includeOvernight || EARLY_DAY_TIFS.has(tifKey(tif))) return 'earlyDay';
   if (tif === 'IOC' || tif === 'FOK' || tif === 'OPG') return 'regular';
   return order.outsideRth ? 'extended' : 'regular';
 }
@@ -219,8 +228,8 @@ export function ibOrderSession(contract: Contract, order: Order): TradingSession
 function orderFields(contract: Contract, order: Order, symbolOf: SymbolOf, smartRouted: SmartRouted) {
   const session = ibOrderSession(contract, order);
   const ref = fromIbContract(contract);
-  // The instrument is the SMART-routed one; the venue is part of the session.
-  if (session === 'overnight') ref.exchange = 'SMART';
+  // The instrument is the SMART-routed one; the EARLY venue is part of the session.
+  if (isEarlyVenue(contract.exchange)) ref.exchange = 'SMART';
   const tif = String(order.tif || 'DAY');
   const orderType = String(order.orderType ?? '');
   const lmt = num(order.lmtPrice);
@@ -231,7 +240,7 @@ function orderFields(contract: Contract, order: Order, symbolOf: SymbolOf, smart
   // does not reach through SMART is traded on its own exchange, which is no route. openOrder
   // carries no primary exchange: unless known, US dollar stocks count as SMART-routed.
   const venue = String(contract.exchange ?? '');
-  const directed = ref.secType === 'STK' && venue && venue !== 'SMART' && session !== 'overnight' && (smartRouted(contract.conId ?? 0) ?? (contract.currency || 'USD') === 'USD');
+  const directed = ref.secType === 'STK' && venue && venue !== 'SMART' && !isEarlyVenue(venue) && (smartRouted(contract.conId ?? 0) ?? (contract.currency || 'USD') === 'USD');
   const route = directed ? venue : undefined;
   if (route) ref.exchange = 'SMART';
   const tm = order.triggerMethod as TriggerMethod;
@@ -249,7 +258,7 @@ function orderFields(contract: Contract, order: Order, symbolOf: SymbolOf, smart
     // IB fills these in for other order types too; they only mean something for trailing stops.
     trailingPercent: trailing ? num(order.trailingPercent) || undefined : undefined,
     trailStopPrice: trailing ? num(order.trailStopPrice) || undefined : undefined,
-    tif: tif === OVERNIGHT_DAY_TIF || tif === OVERNIGHT_TIF ? 'DAY' : tif,
+    tif: isEarlyTif(tif) ? 'DAY' : tif,
     outsideRth: !!order.outsideRth,
     session,
     goodTillDate: tif === 'GTD' ? order.goodTillDate || undefined : undefined,
@@ -479,7 +488,7 @@ const m = createMessages({
     } as Record<string, string>,
     offset: (p: string) => `offset ${p}`,
     filledOf: (filled: string, total: string) => `${filled} of ${total} filled`,
-    sessions: { regular: 'Regular hours', extended: 'Extended hours', overnight: 'Overnight', overnightDay: 'Overnight + Day' } as Record<TradingSession, string>,
+    sessions: { regular: 'Regular hours', extended: 'Extended hours', early: 'Early', earlyDay: 'Early + Day' } as Record<TradingSession, string>,
     fillTitle: (label: string, buy: boolean, qty: string, units: boolean, one: boolean) =>
       `${label}: ${buy ? 'bought' : 'sold'} ${qty} ${units ? (one ? 'contract' : 'contracts') : one ? 'share' : 'shares'}`,
     fillBody: (avg: string, commission: string, orderId: number) => `Avg ${avg} · Commission ${commission} · Order #${orderId}`,
@@ -545,7 +554,7 @@ const m = createMessages({
     } as Record<string, string>,
     offset: (p: string) => `偏移 ${p}`,
     filledOf: (filled: string, total: string) => `已成交 ${filled} / ${total}`,
-    sessions: { regular: '常规时段', extended: '盘前盘后', overnight: '夜盘', overnightDay: '夜盘 + 日盘' } as Record<TradingSession, string>,
+    sessions: { regular: '常规时段', extended: '延长时段', early: 'Early 时段', earlyDay: 'Early + 日盘' } as Record<TradingSession, string>,
     fillTitle: (label: string, buy: boolean, qty: string, units: boolean) => `${label} ${buy ? '买入' : '卖出'} ${qty} ${units ? '张' : '股'}已成交`,
     fillBody: (avg: string, commission: string, orderId: number) => `均价 ${avg} · 佣金 ${commission} · 订单 #${orderId}`,
     roles: { main: '主单', takeProfit: '止盈单', stopLoss: '止损单' } as Record<BracketRole, string>,
@@ -641,7 +650,7 @@ export interface NoticeText {
 export type OrderNoticeKind = 'submitted' | 'cancelled' | 'rejected' | 'cancelRefused' | 'modifyRefused' | 'unconfirmed' | 'held' | 'notReported' | 'filled';
 
 /**
- * "Buy 100 AAPL submitted" / "Limit 226.95 · DAY · Overnight + Day · awaiting fill". A GTD expiry
+ * "Buy 100 AAPL submitted" / "Limit 226.95 · DAY · Early + Day · awaiting fill". A GTD expiry
  * is a time token, shown in the time format of the moment it is read (resolveTimeTokens). A
  * refusal's body is IB's reason; `outcome` adds what happened to the rest of a bracket, and
  * `offline` says a notReported order ended while Tape was disconnected.

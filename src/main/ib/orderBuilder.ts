@@ -130,12 +130,12 @@ export function goodAfterTime(hhmm: string, now: Date = new Date()): string {
 
 /**
  * The IB contract for an order. Combos (BAG) are routed through SMART with the given legs; the
- * overnight-only session routes to IB's OVERNIGHT venue, which needs the primary exchange; a
- * directed order goes to its exchange (the primary exchange is kept).
+ * Early-only session routes to IB's EARLY venue, which needs the primary exchange; a directed
+ * order goes to its exchange (the primary exchange is kept).
  */
 export function orderContract(req: OrderRequest): Contract {
   const c = toIbContract(req.contract);
-  if (sessionOf(req) === 'overnight') c.exchange = 'OVERNIGHT';
+  if (sessionOf(req) === 'early') c.exchange = 'EARLY';
   else if (req.route && req.route !== 'SMART' && req.contract.secType !== 'BAG') c.exchange = req.route;
   return c;
 }
@@ -146,8 +146,8 @@ function timingFields(req: OrderRequest): Partial<Order> {
   return {
     tif: req.tif as Order['tif'],
     outsideRth: sessionOutsideRth(session),
-    // "OVERNIGHT + DAY": SMART with includeOvernight (server version 189+).
-    ...(session === 'overnightDay' ? { includeOvernight: true } : {}),
+    // "EARLY + DAY": SMART with includeEarly (server version 228+, protobuf); "EARLY" is the venue.
+    ...(session === 'earlyDay' ? { includeEarly: true } : {}),
     ...(req.tif === 'GTD' ? { goodTillDate: req.goodTillDate } : {}),
   };
 }

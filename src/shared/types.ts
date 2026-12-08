@@ -431,11 +431,6 @@ export interface HistoryRequest {
    * a view asking for the same bars meanwhile lifts it to the view's priority.
    */
   background?: boolean;
-  /**
-   * A chart's request: a US stock's minute and hour bars with extended hours also take IB's
-   * overnight session (the OVERNIGHT venue, 20:00–03:50 New York), merged in (main/market/history.ts).
-   */
-  overnight?: boolean;
 }
 
 export interface Bar {
@@ -644,12 +639,14 @@ export type OrderType =
 export type TimeInForce = 'DAY' | 'GTC' | 'IOC' | 'FOK' | 'OPG' | 'GTD';
 /**
  * When an order may work (see shared/orderTiming.ts for what combines with what):
- * 'regular' regular trading hours; 'extended' also pre-market and after-hours (IB's outsideRth);
- * 'overnight' only IB's overnight session of US stocks / ETFs (20:00–03:50 ET, exchange
- * OVERNIGHT); 'overnightDay' the overnight session and then the next trading day, pre-market and
- * after-hours included (SMART with includeOvernight; IB reports its TIF as "OVERNIGHT + DAY").
+ * 'regular' regular trading hours; 'extended' also outside them (IB's outsideRth: for US stocks
+ * 21:00 the evening before to 20:00 ET since IB's 23x5 hours of December 6, 2026); 'early' only
+ * IB's Early session of US stocks / ETFs (20:00–21:00 ET, Sundays from 18:00, on ATSs such as
+ * IBEOS); 'earlyDay' the Early session and then the next trading day, outside RTH included
+ * (24 h): the EARLY venue and IB's includeEarly, which need server version 228 (TWS / IB Gateway
+ * 10.53+). IB's former Overnight / Overnight + Day map to them.
  */
-export type TradingSession = 'regular' | 'extended' | 'overnight' | 'overnightDay';
+export type TradingSession = 'regular' | 'extended' | 'early' | 'earlyDay';
 
 /**
  * IB's trigger methods of simulated stops, touched orders and price conditions: 0 default (double
@@ -783,7 +780,7 @@ export interface OrderRequest {
   /** REL: offset in percent of the reference price instead of `offset` (0.5 = 0.5 %). */
   percentOffset?: number;
   tif: TimeInForce;
-  /** Pre-market and after-hours (IB's outsideRth); `session`, when set, decides it instead. */
+  /** Outside regular hours too (IB's outsideRth); `session`, when set, decides it instead. */
   outsideRth: boolean;
   /** Trading session; absent: 'extended' with outsideRth, otherwise 'regular'. */
   session?: TradingSession;
@@ -926,9 +923,9 @@ export interface WorkingOrder {
   auxPrice?: number;
   trailingPercent?: number;
   trailStopPrice?: number;
-  /** IB's TIF, except "OVERNIGHT + DAY", which is DAY with session 'overnightDay'. */
+  /** IB's TIF, except the Early ones ("EARLY + DAY", "OVERNIGHT + DAY"…), which are DAY with an Early session. */
   tif: string;
-  /** IB's outsideRth flag as reported (IB also sets it for overnight + day, IOC and FOK orders). */
+  /** IB's outsideRth flag as reported (IB also sets it for Early + Day, IOC and FOK orders). */
   outsideRth: boolean;
   /** Trading session (absent in orders recorded before sessions existed: see sessionOf). */
   session?: TradingSession;
@@ -958,7 +955,7 @@ export interface WorkingOrder {
   adjustStop?: AdjustedStop;
   algo?: AlgoSpec;
   oca?: { group: string; type: OcaType };
-  /** Directed exchange (not SMART / OVERNIGHT). */
+  /** Directed exchange (not SMART). */
   route?: string;
   nonGuaranteed?: boolean;
   cashQty?: number;
@@ -1354,15 +1351,15 @@ export type UpColor = 'cn' | 'us';
 /**
  * Color-blind mode: off; redGreen keeps red and green, set further apart (a teal-leaning green,
  * lighter in dark, an orange-leaning red in light) for color weakness; blueOrange puts blue in
+ * green's place and orange in red's for red–green color blindness. Both draw up candles hollow.
+ */
+export type ColorBlind = 'off' | 'redGreen' | 'blueOrange';
 /**
  * The app's appearance (the root's data-sk, styles/tokens.css): 'solid' is the dense, square skin "a";
  * 'glass' (skin "g") floats rounded, translucent, blurred panels over the window, which on macOS
  * shows the desktop through the native vibrancy material (main/appearance.ts).
  */
 export type UiStyle = 'solid' | 'glass';
- * green's place and orange in red's for red–green color blindness. Both draw up candles hollow.
- */
-export type ColorBlind = 'off' | 'redGreen' | 'blueOrange';
 /** Auto-lock after this many idle minutes; 'custom' uses `lock.customMinutes`. */
 export type AutoLock = '15' | '30' | '60' | 'custom' | 'never';
 
@@ -1389,10 +1386,10 @@ export interface Settings {
     /** The top bar's clock (layout/TopBarClock.tsx); its 12 / 24-hour format is `timeFormat`. */
     clock: TopBarClockSettings;
     /** The top bar's index ticker leaves out indices IB sends no price for (features/watchlist/IndexTicker.tsx). */
-    style: UiStyle;
     tickerHideNoData: boolean;
     upColor: UpColor;
     colorBlind: ColorBlind;
+    style: UiStyle;
     showAccountId: boolean;
   };
   /** Features that depend on extra market data subscriptions. */

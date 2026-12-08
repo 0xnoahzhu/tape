@@ -5,42 +5,46 @@
 // The rules follow IBKR's documentation and what IB answered on a paper account
 // (docs/ARCHITECTURE.md › Orders): FOK only for options; OPG only as market / limit on open and
 // not for SMART-routed options; IOC, FOK and OPG only in regular hours (IB ignores outside RTH for
-// them) and not with a bracket (its children take the parent's TIF); the overnight sessions only
-// for US stocks and ETFs, with DAY limit orders and without iceberg, condition or good-after time.
+// them) and not with a bracket (its children take the parent's TIF); IB's Early sessions (23x5,
+// from December 6, 2026) only for US stocks and ETFs, with DAY limit orders and without bracket,
+// iceberg, condition or good-after time (IBKR: "Only Early or Early + Day Limit orders"; what-if
+// orders on the EARLY venue, 2026-12-08: 387 for market and stop, 201 for GTC and IOC, 10255 for
+// an iceberg, 10379 for conditions evaluated in the Early hour; good-after as IB refused it on the
+// paper account for the OVERNIGHT venue these sessions replace: a what-if accepts it).
 // A working order can change its TIF only between DAY and GTC, or to IOC (tifChangeAllowed).
 
 import { CLOCK_24H, type Clock } from './timeFormat';
 import type { ContractRef, TimeInForce, TradingSession } from './types';
 
 export const TIME_IN_FORCES: readonly TimeInForce[] = ['DAY', 'GTC', 'IOC', 'FOK', 'OPG', 'GTD'];
-export const TRADING_SESSIONS: readonly TradingSession[] = ['regular', 'extended', 'overnight', 'overnightDay'];
+export const TRADING_SESSIONS: readonly TradingSession[] = ['regular', 'extended', 'early', 'earlyDay'];
 
 export const isTimeInForce = (s: string): s is TimeInForce => (TIME_IN_FORCES as readonly string[]).includes(s);
-export const isOvernight = (s: TradingSession): boolean => s === 'overnight' || s === 'overnightDay';
+export const isEarly = (s: TradingSession): boolean => s === 'early' || s === 'earlyDay';
 
 /** The session of an order or request; without one (older data, other callers) it follows outsideRth. */
 export function sessionOf(o: { session?: TradingSession; outsideRth?: boolean }): TradingSession {
   return o.session ?? (o.outsideRth ? 'extended' : 'regular');
 }
 
-/** IB's outsideRth flag for a session (IB turns it on by itself for overnight + day). */
-export const sessionOutsideRth = (s: TradingSession): boolean => s === 'extended' || s === 'overnightDay';
+/** IB's outsideRth flag for a session (IB turns it on by itself for Early + Day; never with the EARLY venue). */
+export const sessionOutsideRth = (s: TradingSession): boolean => s === 'extended' || s === 'earlyDay';
 
-/** IB's overnight session trades US-listed stocks and ETFs. */
-export function overnightEligible(c: Pick<ContractRef, 'secType' | 'currency'>): boolean {
+/** IB's Early session trades US-listed stocks and ETFs. */
+export function earlyEligible(c: Pick<ContractRef, 'secType' | 'currency'>): boolean {
   return c.secType === 'STK' && (c.currency || 'USD') === 'USD';
 }
 
 const isOption = (c: Pick<ContractRef, 'secType'>) => c.secType === 'OPT' || c.secType === 'FOP';
 
 export type TimingProblem =
-  | 'overnightInstrument'
-  | 'overnightType'
-  | 'overnightTif'
-  | 'overnightBracket'
-  | 'overnightIceberg'
-  | 'overnightCondition'
-  | 'overnightGoodAfter'
+  | 'earlyInstrument'
+  | 'earlyType'
+  | 'earlyTif'
+  | 'earlyBracket'
+  | 'earlyIceberg'
+  | 'earlyCondition'
+  | 'earlyGoodAfter'
   | 'regularHoursTif'
   | 'opgType'
   | 'fokInstrument'
@@ -55,7 +59,7 @@ export interface TimingInput {
   session: TradingSession;
   /** Take-profit / stop-loss children are attached. */
   bracket?: boolean;
-  /** Iceberg (display size), price condition and good-after time, which the overnight sessions refuse. */
+  /** Iceberg (display size), price condition and good-after time, which the Early sessions refuse. */
   iceberg?: boolean;
   condition?: boolean;
   goodAfter?: boolean;
@@ -67,13 +71,13 @@ export interface TimingInput {
 export type TimingField = 'tif' | 'session' | 'orderType' | 'bracket' | 'iceberg' | 'condition' | 'goodAfter';
 
 const INVOLVES: Record<TimingProblem, readonly TimingField[]> = {
-  overnightInstrument: ['session'],
-  overnightType: ['session', 'orderType'],
-  overnightTif: ['session', 'tif'],
-  overnightBracket: ['session', 'bracket'],
-  overnightIceberg: ['session', 'iceberg'],
-  overnightCondition: ['session', 'condition'],
-  overnightGoodAfter: ['session', 'goodAfter'],
+  earlyInstrument: ['session'],
+  earlyType: ['session', 'orderType'],
+  earlyTif: ['session', 'tif'],
+  earlyBracket: ['session', 'bracket'],
+  earlyIceberg: ['session', 'iceberg'],
+  earlyCondition: ['session', 'condition'],
+  earlyGoodAfter: ['session', 'goodAfter'],
   regularHoursTif: ['session', 'tif'],
   opgType: ['tif', 'orderType'],
   fokInstrument: ['tif'],
@@ -85,17 +89,17 @@ const INVOLVES: Record<TimingProblem, readonly TimingField[]> = {
 /** Every problem of a request, most fundamental first. */
 export function timingProblems(x: TimingInput, now: number): TimingProblem[] {
   const out: TimingProblem[] = [];
-  if (isOvernight(x.session)) {
-    if (!overnightEligible(x.contract)) out.push('overnightInstrument');
-    if (x.orderType !== 'LMT') out.push('overnightType');
-    if (x.tif !== 'DAY') out.push('overnightTif');
-    // The stop-loss child is a stop order, which the overnight sessions do not take.
-    if (x.bracket) out.push('overnightBracket');
-    // IB rejects these after accepting the order (201 "not supported for this combination of
-    // exchange and security type"), so the order would only show up as Inactive.
-    if (x.iceberg) out.push('overnightIceberg');
-    if (x.condition) out.push('overnightCondition');
-    if (x.goodAfter) out.push('overnightGoodAfter');
+  if (isEarly(x.session)) {
+    if (!earlyEligible(x.contract)) out.push('earlyInstrument');
+    if (x.orderType !== 'LMT') out.push('earlyType');
+    if (x.tif !== 'DAY') out.push('earlyTif');
+    // The stop-loss child is a stop order, which the Early sessions do not take.
+    if (x.bracket) out.push('earlyBracket');
+    // IB rejected these on the overnight venues after accepting the order (201 "not supported
+    // for this combination of exchange and security type"), so the order only showed as Inactive.
+    if (x.iceberg) out.push('earlyIceberg');
+    if (x.condition) out.push('earlyCondition');
+    if (x.goodAfter) out.push('earlyGoodAfter');
   }
   if (x.session === 'extended' && (x.tif === 'IOC' || x.tif === 'FOK' || x.tif === 'OPG')) out.push('regularHoursTif');
   if (x.tif === 'OPG' && x.orderType !== 'MKT' && x.orderType !== 'LMT') out.push('opgType');
@@ -123,13 +127,13 @@ export function unavailableReason<F extends TimingField>(x: TimingInput, field: 
 
 /** English texts of the problems (main process errors). */
 export const TIMING_PROBLEM_TEXT: Readonly<Record<TimingProblem, string>> = {
-  overnightInstrument: 'Overnight trading is only available for US stocks and ETFs',
-  overnightType: 'The overnight sessions take limit orders only',
-  overnightTif: 'The overnight sessions take DAY orders only',
-  overnightBracket: 'A bracket cannot be attached in the overnight sessions (its stop-loss is a stop order)',
-  overnightIceberg: 'The overnight sessions do not take iceberg orders (display size)',
-  overnightCondition: 'The overnight sessions do not take conditional orders',
-  overnightGoodAfter: 'The overnight sessions do not take good-after-time orders',
+  earlyInstrument: 'The Early sessions are only for US stocks and ETFs',
+  earlyType: 'The Early sessions take limit orders only',
+  earlyTif: 'The Early sessions take DAY orders only',
+  earlyBracket: 'A bracket cannot be attached in the Early sessions (its stop-loss is a stop order)',
+  earlyIceberg: 'The Early sessions do not take iceberg orders (display size)',
+  earlyCondition: 'The Early sessions do not take conditional orders',
+  earlyGoodAfter: 'The Early sessions do not take good-after-time orders',
   regularHoursTif: 'IOC, FOK and OPG orders work in regular trading hours only',
   opgType: 'OPG works only with market or limit orders (market / limit on open)',
   fokInstrument: 'IBKR accepts FOK only for options',
@@ -259,7 +263,7 @@ export interface TimingFields {
 
 /**
  * TIF and trading session as shown in reviews, lists and notifications: "DAY",
- * "GTC · Extended hours", "DAY · Overnight + Day", "GTD 10/09 04:00 PM ET" (the expiry in
+ * "GTC · Extended hours", "DAY · Early + Day", "GTD 10/09 04:00 PM ET" (the expiry in
  * `clock`'s format; 24-hour "GTD 10/09 16:00 ET" without one).
  */
 export function timingText(o: TimingFields, sessions: Record<TradingSession, string>, clock: Clock = CLOCK_24H): string {

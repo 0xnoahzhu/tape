@@ -47,11 +47,16 @@ export function errorText(err: unknown): string {
  */
 const READ_ONLY_API_RE = /read[- ]only.*\(321\)/is;
 /**
- * IB's 10329 for a directly routed order (the overnight-only session goes to OVERNIGHT) while the
- * API precautions hold such orders back: "This order will be directly routed to OVERNIGHT.
+ * IB's 10329 for a directly routed order (a route chosen in Advanced) while the API precautions
+ * hold such orders back: "This order will be directly routed to NASDAQ.
  * Restriction is specified in Precautionary Settings of Global Configuration/API. (10329)".
  */
 const DIRECT_ROUTE_RE = /\(10329\)/;
+/**
+ * IB's 10378 "EARLY order is not supported.": its refusal of an Early + Day order (includeEarly),
+ * as a what-if on a live account answered every one on 2026-12-08 while Early alone was accepted.
+ */
+const EARLY_DAY_RE = /\(10378\)/;
 
 /** Where a TWS / IB Gateway API settings page is, in the app Tape is connected to. */
 export function apiSettingsPath(page: 'Settings' | 'Precautions'): string {
@@ -100,7 +105,8 @@ function refusalText(text: string): string | undefined {
 /**
  * Text of a failed order request: main's own refusals in the user's language. IB's Read-Only API
  * rejection (error 321) also says where to turn that option off, and its refusal of directly
- * routed orders (10329) where to allow them, in the app (TWS or IB Gateway) Tape is connected to.
+ * routed orders (10329) where to allow them, in the app (TWS or IB Gateway) Tape is connected to;
+ * its refusal of Early + Day (10378) what to choose instead.
  */
 export function orderErrorText(err: unknown): string {
   const text = errorText(err);
@@ -108,6 +114,7 @@ export function orderErrorText(err: unknown): string {
   if (refusal) return refusal;
   if (READ_ONLY_API_RE.test(text)) return `${text} ${useCommon.now().readOnlyApiHint(apiSettingsPath('Settings'))}`;
   if (DIRECT_ROUTE_RE.test(text)) return `${text} ${useCommon.now().directRouteHint(apiSettingsPath('Precautions'))}`;
+  if (EARLY_DAY_RE.test(text)) return `${text} ${useCommon.now().earlyDayRefusedHint}`;
   return text;
 }
 

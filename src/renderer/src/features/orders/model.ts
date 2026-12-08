@@ -223,7 +223,7 @@ function trailText(o: WorkingOrder): string {
  * Status text as in the design: a pending price condition reads "Waiting · AAPL ≥ 235.00",
  * a pending good-after time "After 09:35 AM ET · DAY", anything else "<status> · <TIF>" plus
  * trailing / iceberg details. The TIF carries a GTD expiry and a session other than regular
- * hours ("GTD 10/09 04:00 PM ET", "DAY · Overnight + Day"). IB warnings and hold reasons are
+ * hours ("GTD 10/09 04:00 PM ET", "DAY · Early + Day"). IB warnings and hold reasons are
  * appended. An order IB no longer lists reads "Not reported by IB · <TIF>". Times are in
  * `clock`'s format.
  */

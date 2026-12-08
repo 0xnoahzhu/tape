@@ -15,7 +15,7 @@ const L: StatusLabels = {
   working: 'Working',
   iceberg: 'ice',
   filled: (n) => `${n} filled`,
-  sessions: { regular: 'Regular hours', extended: 'Extended hours', overnight: 'Overnight', overnightDay: 'Overnight + Day' },
+  sessions: { regular: 'Regular hours', extended: 'Extended hours', early: 'Early', earlyDay: 'Early + Day' },
   attr: useAttrM.for('en'),
 };
 
@@ -47,7 +47,7 @@ describe('orderStatusText', () => {
   it('shows working orders with their TIF', () => {
     expect(orderStatusText(order({ tif: 'GTC' }), L, C24)).toEqual({ text: 'Working · GTC', accent: false });
     expect(orderStatusText(order({ tif: 'GTC', outsideRth: true }), L, C24).text).toBe('Working · GTC · Extended hours');
-    expect(orderStatusText(order({ session: 'overnightDay', outsideRth: true }), L, C24).text).toBe('Working · DAY · Overnight + Day');
+    expect(orderStatusText(order({ session: 'earlyDay', outsideRth: true }), L, C24).text).toBe('Working · DAY · Early + Day');
     expect(orderStatusText(order({ tif: 'GTD', goodTillDate: '20261009 16:00:00 US/Eastern' }), L, C24).text).toBe('Working · GTD 10/09 16:00 ET');
   });
 
@@ -177,7 +177,7 @@ describe('ticketPatchFromOrder', () => {
   it('keeps the TIF, GTD expiry and session of the working order', () => {
     expect(ticketPatchFromOrder(order({ tif: 'GTD', goodTillDate: '20261009 16:00:00 US/Eastern' }))).toMatchObject({ tif: 'GTD', goodTill: '2026-10-09T16:00', session: 'regular' });
     expect(ticketPatchFromOrder(order({ tif: 'FOK' }))).toMatchObject({ tif: 'FOK' });
-    expect(ticketPatchFromOrder(order({ session: 'overnightDay', outsideRth: true }))).toMatchObject({ tif: 'DAY', session: 'overnightDay', advancedOpen: true });
+    expect(ticketPatchFromOrder(order({ session: 'earlyDay', outsideRth: true }))).toMatchObject({ tif: 'DAY', session: 'earlyDay', advancedOpen: true });
   });
 });
 

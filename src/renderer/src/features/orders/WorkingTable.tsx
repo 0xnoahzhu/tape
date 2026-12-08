@@ -19,7 +19,7 @@ import { EmptyRow, HeaderRow, Row, TableBody } from './table';
 
 // The design gives the status column 70px, which truncates every status ("Working…");
 // it gets the largest flexible share here so "Waiting · AAPL ≥ 235.00" and the TIF with its
-// session or GTD expiry ("Pre-submitted · DAY · Overnight + Day", "Pre-submitted · GTD 10/09
+// session or GTD expiry ("Pre-submitted · DAY · Early + Day", "Pre-submitted · GTD 10/09
 // 04:00 PM ET", about 248px) stay readable at the minimum window width before IB's messages.
 // Contract gets the next share, for option labels ("AAPL 10/16 230 Call"); at that width Price
 // and Last, beside it, keep room for "12,345.67", Qty and Filled for "100,000" (longer values, such

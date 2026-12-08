@@ -25,7 +25,7 @@ import { useTicketM } from './messages';
 import type { TicketModel } from './ticketModel';
 
 /**
- * Trading session (design-style segmented control, two by two so "Overnight + Day" fits), with a
+ * Trading session (design-style segmented control, two by two so "Early + Day" fits), with a
  * line describing the selected one. Sessions that do not combine with the rest of the order are
  * inert and say why; a working order's session cannot change at all.
  */
@@ -176,7 +176,7 @@ export function AdvancedPanel({
   const otherSummary = [...(request.goodAfterTime ? [`GAT ${clock.wall(request.goodAfterTime, { zone: 'ET' })}`] : []), ...(request.orderRef ? [a.note(request.orderRef)] : [])].join(' · ');
 
   const exchanges = (validExchanges?.length ? validExchanges : ['NASDAQ', 'NYSE', 'ARCA', 'BATS', 'IEX', 'EDGX'])
-    .filter((x) => x !== 'SMART' && x !== 'OVERNIGHT' && !/^IBKRATS$|^TPLUS/.test(x))
+    .filter((x) => x !== 'SMART' && x !== 'OVERNIGHT' && x !== 'EARLY' && !/^IBKRATS$|^TPLUS/.test(x))
     .slice()
     .sort();
   const routeLock = modifying ? L.route : null;

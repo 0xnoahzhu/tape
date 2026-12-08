@@ -69,11 +69,12 @@
 // silently. Such an order is never cancelled or modified. A modify counts as answered only by an
 // openOrder that is not part of such a list (or one showing its change).
 //
-// A working order keeps its trading session: IB refuses to move it to the OVERNIGHT venue (105)
-// or to add includeOvernight (462), so modify() refuses a request with another session. Its TIF
-// changes only between DAY and GTC, or to IOC (462 otherwise, see tifChangeAllowed). IB reports an
-// OVERNIGHT-venue order's TIF as "OVERNIGHT" and refuses DAY when it is modified (462), so modify()
-// leaves the TIF empty there, which keeps the order's own.
+// A working order keeps its trading session: IB refused to move one to the overnight venue the
+// EARLY venue replaced (105) or to add includeOvernight (462), so modify() refuses a request with
+// another session. Its TIF changes only between DAY and GTC, or to IOC (462 otherwise, see
+// tifChangeAllowed). IB reported an overnight-venue order's TIF as "OVERNIGHT" and refused DAY when
+// it was modified (462), so modify() leaves the TIF empty for an EARLY-venue order, which keeps
+// the order's own.
 //
 // IB rejects some orders after taking them: an Inactive openOrder, then the reason (201). place()
 // and modify() fail with that reason instead of resolving on the Inactive order, and the rejection
@@ -98,7 +99,7 @@ import { EventName, MIN_SERVER_VER, OUT_MSG_ID, type CommissionReport, type Cont
 import { contractLabel } from '@shared/contract';
 import { cancelBlock, type CancelBlock } from '@shared/orderOwnership';
 import { modifyProblems, MODIFY_PROBLEM_TEXT, requestConditions, withOrderAttributes, type OrderRulesContext } from '@shared/orderRules';
-import { parseIbDateTime, sessionOf, tifChangeAllowed } from '@shared/orderTiming';
+import { isEarly, parseIbDateTime, sessionOf, tifChangeAllowed } from '@shared/orderTiming';
 import { nyClock } from '@shared/session';
 import {
   isOrderActive,
@@ -353,6 +354,13 @@ export function sameGoodAfter(existing: string | undefined, hhmm: string | undef
   if (at == null) return undefined;
   return nyClock(new Date(at)).minutes === Number(m[1]) * 60 + Number(m[2]) ? existing : undefined;
 }
+
+/**
+ * The Early sessions on a TWS / IB Gateway older than 10.53: below server version 228 IB does not
+ * know the EARLY venue (200 "No security definition", what-if on a 228 Gateway with a 193 client)
+ * and includeEarly does not exist.
+ */
+export const EARLY_NEEDS_UPGRADE = 'The Early sessions need TWS / IB Gateway 10.53 or later; update it, or choose Extended hours';
 
 export function createOrderService(ctx: MainContext): OrderService {
   const orders = new Map<string, WorkingOrder>();
@@ -1218,7 +1226,7 @@ export function createOrderService(ctx: MainContext): OrderService {
     }
   }
 
-  /** The OVERNIGHT venue needs the primary listing exchange; a resolved conId may come without it. */
+  /** The EARLY venue needs the primary listing exchange; a resolved conId may come without it. */
   async function withPrimaryExchange(c: ContractRef): Promise<ContractRef> {
     if (c.primaryExchange) return c;
     const primaryExchange = (await ctx.contracts.getInfo(c).catch(() => null))?.contract.primaryExchange;
@@ -1259,12 +1267,15 @@ export function createOrderService(ctx: MainContext): OrderService {
   async function prepare(req: OrderRequest): Promise<Prepared> {
     const problem = validateOrderRequest(req);
     if (problem) throw new Error(problem);
+    // The EARLY venue and includeEarly (protobuf orders only) need server version 228.
+    const serverVersion = ctx.ib.getState().serverVersion;
+    if (isEarly(sessionOf(req)) && serverVersion != null && serverVersion < MIN_SERVER_VER.EARLY_SESSION) throw new Error(EARLY_NEEDS_UPGRADE);
     let contract = await resolve(req.contract);
-    if (sessionOf(req) === 'overnight') contract = await withPrimaryExchange(contract);
+    if (sessionOf(req) === 'early') contract = await withPrimaryExchange(contract);
     rememberSymbol(contract);
     const ids = await conditionConIds(requestConditions(req), contract);
     const rules = await rulesContext(contract);
-    if (contract.secType === 'STK' && contract.conId && sessionOf(req) !== 'overnight') {
+    if (contract.secType === 'STK' && contract.conId && sessionOf(req) !== 'early') {
       smartStocks.set(contract.conId, rules.validExchanges?.length ? rules.validExchanges.includes('SMART') : contract.exchange === 'SMART');
     }
     const next = { ...req, contract };
@@ -1517,9 +1528,9 @@ export function createOrderService(ctx: MainContext): OrderService {
     });
     const key = orderKey(clientId, orderId, undefined);
     orderErrors.delete(key);
-    const order = sessionOf(req) === 'overnight' ? { ...main.order, tif: '' as Order['tif'] } : main.order;
     const echoed = echoes.get(key) ?? 0;
     const writes = watchWrites(OUT_MSG_ID.PLACE_ORDER, [orderId]);
+    const order = sessionOf(req) === 'early' ? { ...main.order, tif: '' as Order['tif'] } : main.order;
     api.placeOrder(orderId, main.contract, order);
     let confirmed: boolean;
     try {

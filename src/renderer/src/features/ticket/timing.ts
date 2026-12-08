@@ -27,10 +27,14 @@ function addDays(ymd: string, days: number): string {
   return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`;
 }
 
+/** Longer than any regular session: since the 23x5 hours IB sometimes lists a whole 21:00–20:00 day as liquid hours. */
+const MAX_LIQUID_MS = 12 * 3_600_000;
+
 /**
  * The end of the first trading day in IB's liquidHours whose regular session has not ended at
  * `now` (unix ms), if any. A day may have several ranges ("0930-1200;1300-1610" on exchanges with
- * a lunch break): the day closes at its last one.
+ * a lunch break): the day closes at its last one. A range longer than MAX_LIQUID_MS is no regular
+ * session ("20261213:2100-20261214:2000"): that day counts as closing at 16:00 on its last date.
  */
 function closeFromLiquidHours(now: number, liquidHours: string, timeZone: string): number | undefined {
   /** Last range end per trading date (yyyyMMdd sorts as a string). */
@@ -39,9 +43,11 @@ function closeFromLiquidHours(now: number, liquidHours: string, timeZone: string
     const date = item.slice(0, 8);
     // Older servers send "20261005:0930-1600", without the date on the end time.
     for (const range of item.split(',')) {
-      const m = /-(?:(\d{8}):)?(\d{2})(\d{2})$/.exec(range.trim());
+      const m = /^(?:\d{8}:)?(\d{2})(\d{2})-(?:(\d{8}):)?(\d{2})(\d{2})$/.exec(range.trim());
       if (!m) continue;
-      const end = zonedToUtc(m[1] ?? date, `${m[2]}:${m[3]}`, timeZone);
+      const start = zonedToUtc(date, `${m[1]}:${m[2]}`, timeZone);
+      let end = zonedToUtc(m[3] ?? date, `${m[4]}:${m[5]}`, timeZone);
+      if (end - start > MAX_LIQUID_MS) end = zonedToUtc(m[3] ?? date, '16:00', timeZone);
       closes.set(date, Math.max(closes.get(date) ?? end, end));
     }
   }

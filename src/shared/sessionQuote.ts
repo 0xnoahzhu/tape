@@ -8,9 +8,9 @@
 //   pre        last vs previous close                    refs: Prev close
 //   closed     today's close vs prev close               refs: After-hours last (if different), Prev close
 //
-// The overnight session (US stocks, 20:00–03:50 New York: usStockSession) trades on IB's OVERNIGHT
-// venue, and SMART's last price and quote follow it (checked live: AAPL's last at 00:53 on SMART
-// was the overnight trade, its bid / ask the OVERNIGHT venue's), so its last is the live price.
+// The overnight session (US stocks, 20:00–04:00 New York: usStockSession; IB's Early hour, then the
+// exchanges' night session since the 23x5 hours of December 6, 2026) trades through SMART, whose
+// last price and quote follow it, so its last is the live price.
 //
 // "Today's close" is the last regular-hours trade (tick 57). IB does not send it with delayed
 // data; the caller then passes the latest daily bar's close. Without either, post and closed

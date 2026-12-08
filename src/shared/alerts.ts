@@ -73,7 +73,7 @@ export function alertSessions(a: Pick<PriceAlert, 'sessions'>): readonly AlertSe
 
 /**
  * Whether an instrument's alerts follow the chosen sessions: US dollar stocks and ETFs, which trade
- * pre-market, after hours and on IB's overnight venue (sessionQuote.ts → usesUsEquitySession gives
+ * pre-market, after hours and overnight (sessionQuote.ts → usesUsEquitySession gives
  * their session).
  */
 export function usesAlertSessions(c: Pick<ContractRef, 'secType' | 'currency'>): boolean {

@@ -18,6 +18,7 @@ import { option, stock } from '@shared/contract';
 import { createClock, resolveTimeTokens } from '@shared/timeFormat';
 import { withOrderAttributes } from '@shared/orderRules';
 import type { ContractRef, OrderRequest } from '@shared/types';
+import { placeOrder as protoPlaceOrder } from './tws/protoEncoder';
 import { algoParams, buildOrders, buildPreviewOrder, goodAfterTime, validateOrderRequest } from './orderBuilder';
 import {
   applyOrderStatus,
@@ -229,21 +230,36 @@ describe('buildOrders: time in force and trading session', () => {
     expect(build({ outsideRth: true, session: 'regular' })[0].order.outsideRth).toBe(false);
   });
 
-  it('routes the overnight-only session to OVERNIGHT with the primary exchange', () => {
-    const [o] = build({ session: 'overnight', contract: { ...aapl, primaryExchange: 'NASDAQ' } });
-    expect(o.contract).toMatchObject({ exchange: 'OVERNIGHT', primaryExch: 'NASDAQ', conId: 265598 });
-    expect(o.order).toMatchObject({ tif: 'DAY', outsideRth: false });
-    expect(o.order).not.toHaveProperty('includeOvernight');
-    const tokens = frame(o.contract, o.order);
-    expect(tokens.slice(2, 12)).toEqual(['265598', 'AAPL', 'STK', '', '', '', '', 'OVERNIGHT', 'NASDAQ', 'USD']);
-    expect(includeOvernight(o)).toBe('');
+  it('never routes to the retired OVERNIGHT venue nor sends includeOvernight', () => {
+    // IB closed the OVERNIGHT venue on December 6, 2026; outside RTH now covers 21:00–20:00 on SMART.
+    for (const session of ['extended', 'early', 'earlyDay'] as const) {
+      const [o] = build({ session, contract: { ...aapl, primaryExchange: 'NASDAQ' } });
+      expect(o.contract.exchange).not.toBe('OVERNIGHT');
+      expect(o.order).not.toHaveProperty('includeOvernight');
+    }
   });
 
-  it('sends overnight + day as SMART with includeOvernight', () => {
-    const [o] = build({ session: 'overnightDay' });
+  it('routes the Early-only session to the EARLY venue with the primary exchange, without outsideRth', () => {
+    // IB's TWS API docs, "Routing to the EARLY market": Contract.exchange EARLY, a DAY order.
+    const [o] = build({ session: 'early', contract: { ...aapl, primaryExchange: 'NASDAQ' } });
+    expect(o.contract).toMatchObject({ exchange: 'EARLY', primaryExch: 'NASDAQ', conId: 265598 });
+    expect(o.order).toMatchObject({ tif: 'DAY', outsideRth: false });
+    expect(o.order).not.toHaveProperty('includeEarly');
+    // A venue, so the text form (any server version) carries it.
+    expect(frame(o.contract, o.order).slice(2, 12)).toEqual(['265598', 'AAPL', 'STK', '', '', '', '', 'EARLY', 'NASDAQ', 'USD']);
+  });
+
+  it('sends Early + Day as SMART with includeEarly (protobuf, server version 228)', () => {
+    // IB's TWS API docs, "Routing to the EARLY and DAY market": SMART, includeEarly, a DAY order.
+    const [o] = build({ session: 'earlyDay' });
     expect(o.contract.exchange).toBe('SMART');
-    expect(o.order).toMatchObject({ tif: 'DAY', outsideRth: true, includeOvernight: true });
-    expect(includeOvernight(o)).toBe('1');
+    expect(o.order).toMatchObject({ tif: 'DAY', outsideRth: true, includeEarly: true });
+    const sent = JSON.parse(JSON.stringify(protoPlaceOrder(228, 1, o.contract, o.order).value));
+    expect(sent.contract.exchange).toBe('SMART');
+    expect(sent.order).toMatchObject({ tif: 'DAY', outsideRth: true, includeEarly: true });
+    expect(sent.order).not.toHaveProperty('includeOvernight');
+    // The text form has no includeEarly: below 228 the client refuses the order.
+    expect(() => frame(o.contract, o.order)).toThrow(/Early session/);
   });
 
   it('refuses what the order ticket refuses', () => {
@@ -254,20 +270,22 @@ describe('buildOrders: time in force and trading session', () => {
     expect(v({ tif: 'GTD' })).toMatch(/expiry/);
     expect(v({ tif: 'GTD', goodTillDate: '20261001 16:00:00 US/Eastern' })).toMatch(/expiry/);
     expect(v({ tif: 'GTD', goodTillDate: '20261009 16:00:00 US/Eastern' })).toBeNull();
-    expect(v({ session: 'overnight', orderType: 'MKT', limitPrice: undefined })).toBe('The overnight sessions take limit orders only');
-    expect(v({ session: 'overnightDay', tif: 'GTC' })).toBe('The overnight sessions take DAY orders only');
-    expect(v({ session: 'overnightDay', bracket: { takeProfit: 230 } })).toMatch(/bracket/);
-    expect(v({ session: 'overnightDay', contract: { ...option('AAPL', '20261016', 230, 'C'), conId: 777 } })).toMatch(/US stocks and ETFs/);
-    // IB accepts these and then rejects them (201), leaving an Inactive order.
-    expect(v({ session: 'overnightDay', quantity: 10, displaySize: 5 })).toBe('The overnight sessions do not take iceberg orders (display size)');
-    expect(v({ session: 'overnight', condition: { contract: aapl, operator: '>=', price: 500, outsideRth: false } })).toBe('The overnight sessions do not take conditional orders');
-    expect(v({ session: 'overnightDay', goodAfterTime: '09:35' })).toBe('The overnight sessions do not take good-after-time orders');
+    expect(v({ session: 'early' })).toBeNull();
+    expect(v({ session: 'earlyDay' })).toBeNull();
+    expect(v({ session: 'early', orderType: 'MKT', limitPrice: undefined })).toBe('The Early sessions take limit orders only');
+    expect(v({ session: 'earlyDay', tif: 'GTC' })).toBe('The Early sessions take DAY orders only');
+    expect(v({ session: 'earlyDay', bracket: { takeProfit: 230 } })).toMatch(/bracket/);
+    expect(v({ session: 'earlyDay', contract: { ...option('AAPL', '20261016', 230, 'C'), conId: 777 } })).toMatch(/US stocks and ETFs/);
+    // IB accepted these on the overnight venues and then rejected them (201), leaving an Inactive order.
+    expect(v({ session: 'earlyDay', quantity: 10, displaySize: 5 })).toBe('The Early sessions do not take iceberg orders (display size)');
+    expect(v({ session: 'early', condition: { contract: aapl, operator: '>=', price: 500, outsideRth: false } })).toBe('The Early sessions do not take conditional orders');
+    expect(v({ session: 'earlyDay', goodAfterTime: '09:35' })).toBe('The Early sessions do not take good-after-time orders');
     expect(v({ session: 'extended', quantity: 10, displaySize: 5, goodAfterTime: '09:35' })).toBeNull();
     // Bracket children take the parent's TIF; IB rejects their stop with IOC (201).
     expect(v({ tif: 'IOC', bracket: { takeProfit: 233, stopLoss: 222 } })).toMatch(/bracket cannot use IOC, FOK or OPG/);
     expect(v({ tif: 'OPG', bracket: { takeProfit: 233 } })).toMatch(/bracket cannot use IOC, FOK or OPG/);
     expect(v({ tif: 'GTC', bracket: { takeProfit: 233, stopLoss: 222 } })).toBeNull();
-    expect(() => build({ session: 'overnight', tif: 'GTC' })).toThrow(/DAY orders only/);
+    expect(() => build({ session: 'early', tif: 'GTC' })).toThrow(/DAY orders only/);
   });
 });
 
@@ -675,25 +693,37 @@ describe('order mapping', () => {
     const order = (o: Partial<Order>): Order => ({ action: 'BUY' as never, orderType: 'LMT' as never, totalQuantity: 1, lmtPrice: 1, tif: 'DAY' as never, ...o });
     const map = (c: Contract, o: Partial<Order>) => mapOpenOrder(1, c, order(o), { status: 'PreSubmitted' } as OrderState, undefined, 0, symbolOf);
 
-    // Overnight only: the instrument stays the SMART one, the venue is the session.
+    // Orders of IB's Early sessions (placed in TWS or IBKR Mobile), and of the Overnight ones they replaced.
+    expect(map(ibAapl, { tif: 'EARLY' as never })).toMatchObject({ session: 'early', tif: 'DAY' });
+    expect(map(ibAapl, { tif: 'EARLY + DAY' as never, outsideRth: true })).toMatchObject({ session: 'earlyDay', tif: 'DAY', outsideRth: true });
+    expect(map(ibAapl, { tif: 'Early+Day' as never })).toMatchObject({ session: 'earlyDay', tif: 'DAY' });
+    // Tape's own: the EARLY venue (Early only) and includeEarly (Early + Day), whatever the TIF text.
+    const early = map({ ...ibAapl, exchange: 'EARLY', primaryExch: 'NASDAQ' }, {});
+    expect(early).toMatchObject({ session: 'early', tif: 'DAY', key: 'STK:AAPL' });
+    expect(early.contract).toMatchObject({ exchange: 'SMART', primaryExchange: 'NASDAQ' });
+    expect(early).not.toHaveProperty('route');
+    expect(map(ibAapl, { includeEarly: true, outsideRth: true })).toMatchObject({ session: 'earlyDay', tif: 'DAY', outsideRth: true });
+    expect(ibOrderSession({ ...ibAapl, exchange: 'EARLY' }, order({ includeEarly: true }))).toBe('early');
+    // The former OVERNIGHT venue: the instrument stays the SMART one, the venue is the session.
     const overnight = map(ibOvernight, {});
-    expect(overnight).toMatchObject({ session: 'overnight', tif: 'DAY', key: 'STK:AAPL' });
+    expect(overnight).toMatchObject({ session: 'early', tif: 'DAY', key: 'STK:AAPL' });
     expect(overnight.contract).toMatchObject({ exchange: 'SMART', primaryExchange: 'NASDAQ' });
-    // IB reports includeOvernight orders with TIF "OVERNIGHT + DAY" and outsideRth set.
-    expect(map(ibAapl, { tif: 'OVERNIGHT + DAY' as never, includeOvernight: true, outsideRth: true })).toMatchObject({ session: 'overnightDay', tif: 'DAY', outsideRth: true });
-    expect(map(ibAapl, { tif: 'OVERNIGHT + DAY' as never })).toMatchObject({ session: 'overnightDay', tif: 'DAY' });
+    expect(overnight).not.toHaveProperty('route');
+    // IB reported includeOvernight orders with TIF "OVERNIGHT + DAY" and outsideRth set.
+    expect(map(ibAapl, { tif: 'OVERNIGHT + DAY' as never, includeOvernight: true, outsideRth: true })).toMatchObject({ session: 'earlyDay', tif: 'DAY', outsideRth: true });
+    expect(map(ibAapl, { tif: 'OVERNIGHT + DAY' as never })).toMatchObject({ session: 'earlyDay', tif: 'DAY' });
     expect(map(ibAapl, { outsideRth: true, tif: 'GTC' as never })).toMatchObject({ session: 'extended', tif: 'GTC' });
     // IB reports outsideRth for IOC / FOK, which ignore it.
     expect(map(ibAapl, { outsideRth: true, tif: 'IOC' as never })).toMatchObject({ session: 'regular', tif: 'IOC', outsideRth: true });
     const gtd = map(ibAapl, { tif: 'GTD' as never, goodTillDate: '20261009 16:00:00 US/Eastern' });
     expect(gtd).toMatchObject({ tif: 'GTD', goodTillDate: '20261009 16:00:00 US/Eastern' });
     expect(map(ibAapl, { tif: 'DAY' as never, goodTillDate: '20261009 16:00:00 US/Eastern' })).not.toHaveProperty('goodTillDate');
-    expect(ibOrderSession(ibOvernight, order({ includeOvernight: true }))).toBe('overnight');
-    // IB reports an OVERNIGHT-venue order's TIF as "OVERNIGHT" (paper DUP899854, 2026-10-05).
-    expect(map(ibOvernight, { tif: 'OVERNIGHT' as never })).toMatchObject({ session: 'overnight', tif: 'DAY' });
+    expect(ibOrderSession(ibOvernight, order({ includeOvernight: true }))).toBe('early');
+    // IB reported an OVERNIGHT-venue order's TIF as "OVERNIGHT" (paper DUP899854, 2026-10-05).
+    expect(map(ibOvernight, { tif: 'OVERNIGHT' as never })).toMatchObject({ session: 'early', tif: 'DAY' });
     // Completed orders keep them too.
     expect(mapCompletedOrder(ibAapl, order({ tif: 'OVERNIGHT + DAY' as never }), { status: 'Cancelled' } as OrderState, undefined, 0, symbolOf)).toMatchObject({
-      session: 'overnightDay',
+      session: 'earlyDay',
       tif: 'DAY',
     });
   });
@@ -754,16 +784,16 @@ describe('notification texts', () => {
     const rejected = orderNotice(order, 'rejected', 'The API interface is currently in Read-Only mode. (321)');
     expect(rejected.title.zh).toBe('买入 100 AAPL 被拒绝');
     expect(rejected.body.en).toBe('The API interface is currently in Read-Only mode. (321)');
-    expect(orderNotice({ ...order, session: 'overnightDay' }, 'submitted').body).toEqual({
-      en: 'Limit 226.95 · DAY · Overnight + Day · awaiting fill',
-      zh: '限价 226.95 · DAY · 夜盘 + 日盘 · 等待成交',
+    expect(orderNotice({ ...order, session: 'earlyDay' }, 'submitted').body).toEqual({
+      en: 'Limit 226.95 · DAY · Early + Day · awaiting fill',
+      zh: '限价 226.95 · DAY · Early + 日盘 · 等待成交',
     });
     // The GTD expiry is stored as a time token and shown in the time format of the moment.
     const gtd = orderNotice({ ...order, tif: 'GTD', goodTillDate: '20261009 16:00:00 US/Eastern', outsideRth: true }, 'submitted').body;
     expect(gtd.en).toBe(`Limit 226.95 · GTD ⟦t:${Date.UTC(2026, 9, 9, 20)}:de⟧ · Extended hours · awaiting fill`);
     expect(resolveTimeTokens(gtd.en, createClock('24h', 'en'))).toBe('Limit 226.95 · GTD 10/09 16:00 ET · Extended hours · awaiting fill');
     expect(resolveTimeTokens(gtd.en, createClock('12h', 'en'))).toBe('Limit 226.95 · GTD 10/09 04:00 PM ET · Extended hours · awaiting fill');
-    expect(resolveTimeTokens(gtd.zh, createClock('12h', 'zh'))).toBe('限价 226.95 · GTD 10/09 下午 04:00 ET · 盘前盘后 · 等待成交');
+    expect(resolveTimeTokens(gtd.zh, createClock('12h', 'zh'))).toBe('限价 226.95 · GTD 10/09 下午 04:00 ET · 延长时段 · 等待成交');
     const opt = orderNotice({ ...order, contract: option('AAPL', '20261016', 230, 'C'), totalQuantity: 10, limitPrice: 3.1 }, 'submitted');
     expect(opt.title.en).toBe('Buy 10 AAPL 10/16 230 Call submitted');
   });

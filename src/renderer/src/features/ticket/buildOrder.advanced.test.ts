@@ -47,7 +47,7 @@ const labels: ReviewLabels = {
   buy: 'Buy',
   sell: 'Sell',
   orderTypes: en.orderTypes,
-  sessions: { regular: 'Regular hours', extended: 'Extended hours', overnight: 'Overnight', overnightDay: 'Overnight + Day' },
+  sessions: { regular: 'Regular hours', extended: 'Extended hours', early: 'Early', earlyDay: 'Early + Day' },
   clock: CLOCK_24H,
   extras: en.extras,
   review: en.review,
@@ -155,7 +155,6 @@ describe('fill attributes', () => {
 
   it('refuses the combinations IB refused', () => {
     expect(err({ allOrNone: true, orderType: 'LMT', limitPrice: 5000 }, MES)).toBe('aonInstrument'); // 10257
-    expect(err({ allOrNone: true, session: 'overnightDay' })).toBe('aonSession'); // 201
     expect(err({ allOrNone: true, iceberg: true, iceQty: '10' })).toBe('aonIceberg'); // 201
     expect(err({ minQtyOn: true, minQty: '10' })).toBe('minQtyInstrument'); // 10256
     expect(ok(build({ minQtyOn: true, minQty: '2', qty: 5, limitPrice: 4.25 }, OPT)).minQty).toBe(2);

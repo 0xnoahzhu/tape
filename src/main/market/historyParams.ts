@@ -386,55 +386,6 @@ export function historyKey(req: HistoryRequest, contractKey: string): string {
   return [contractKey, req.timeframe, spec.useRTH, spec.whatToShow].join('|');
 }
 
-// ---------------------------------------------------------------------------
-// Overnight session
-
-/** IB's venue of US stocks' overnight session (20:00–03:50 New York), whose bars SMART leaves out. */
-export const OVERNIGHT_EXCHANGE = 'OVERNIGHT';
-
-export const isOvernightContract = (c: Pick<ContractRef, 'exchange'>): boolean => c.exchange === OVERNIGHT_EXCHANGE;
-
-/** Key of a contract's bars in the cache: the overnight venue's are a series of their own. */
-export const historyContractKey = (c: ContractRef): string => (isOvernightContract(c) ? `${contractKey(c)}@${OVERNIGHT_EXCHANGE}` : contractKey(c));
-
-/**
- * Whether a request also takes the overnight session's bars: a chart's (`overnight`) trades of a
- * US stock routed SMART, in minute and hour bars with extended hours. Seconds bars are left out
- * (IB counts their windows in session time, and a night of them is not worth the requests).
- */
-export function withOvernight(req: HistoryRequest): boolean {
-  const c = req.contract;
-  if (req.overnight !== true || req.background || !req.outsideRth || (req.whatToShow && req.whatToShow !== 'TRADES')) return false;
-  if (c.secType !== 'STK' || (c.currency && c.currency !== 'USD') || (c.exchange && c.exchange !== 'SMART')) return false;
-  if (!isTimeframeKey(req.timeframe) || !TIMEFRAMES[req.timeframe].intraday) return false;
-  return (BAR_SIZE_SEC[TIMEFRAMES[req.timeframe].barSize] ?? 0) >= 60;
-}
-
-/** The overnight venue's part of a request (withOvernight): its own series, and its own slot so the two do not supersede each other. */
-export function overnightRequest(req: HistoryRequest): HistoryRequest {
-  const { overnight: _, ...rest } = req;
-  return { ...rest, contract: { ...req.contract, exchange: OVERNIGHT_EXCHANGE }, ...(req.slot ? { slot: `${req.slot}:overnight` } : {}) };
-}
-
-/** A day's bars (SMART, 04:00–20:00) and the nights' between them, in time order; a time in both keeps the day's. */
-export function mergeSessions(day: readonly Bar[], night: readonly Bar[]): Bar[] {
-  if (!night.length) return day.slice();
-  const times = new Set(day.map((b) => b.time));
-  return [...day, ...night.filter((b) => !times.has(b.time))].sort((a, b) => a.time - b.time);
-}
-
-/**
- * A page of both sessions' bars before the same time: the newest `limit` of them. It is done once
- * both are (a night that failed counts as done: the day's bars go on paging).
- */
-export function mergeSessionPages(day: HistoryPage, night: HistoryPage | null, limit: number): HistoryPage {
-  if (!night) return day;
-  const bars = mergeSessions(day.bars, night.bars);
-  const done = day.done && night.done && bars.length <= limit;
-  const page: HistoryPage = { bars: bars.slice(Math.max(0, bars.length - limit)), done };
-  return day.limited ? { ...page, limited: true } : page;
-}
-
 /** Bar cache series: contract + stored bar size + whatToShow + useRTH. */
 export function seriesKey(spec: HistorySpec, contractKey: string): string {
   return [contractKey, spec.seriesBarSize, spec.whatToShow, spec.useRTH].join('|');
@@ -513,54 +464,41 @@ export function usSessions(contract: ContractRef): boolean {
   return usd && (contract.secType === 'STK' || contract.secType === 'IND' || contract.secType === 'OPT');
 }
 
-/** Extended hours 04:00–20:00 New York; bars are taken as final 30 minutes after a close. */
+/**
+ * Extended hours 04:00–20:00 New York (options, indexes); US stocks trade from 21:00 the evening
+ * before (Sunday to Thursday) since IB's 23x5 hours of December 6, 2026. Bars are taken as final
+ * 30 minutes after a close.
+ */
 const EXT_OPEN = 240;
 const EXT_CLOSE = 1200;
+const NIGHT_OPEN = 1260;
 export const SETTLE_MIN = 30;
 
 /**
  * Unix ms since which bars of a US instrument cannot change any more (the last close plus
  * SETTLE_MIN), or undefined while a session (or its settling time) is running. `rthOnly`: regular
- * hours 09:30–16:00, otherwise extended hours. Exchange holidays are treated as trading days,
- * which only costs a refetch.
+ * hours 09:30–16:00, otherwise extended hours, which for `stock`s start at 21:00 the evening
+ * before. Exchange holidays are treated as trading days, which only costs a refetch.
  */
-export function lastSettledMs(nowMs: number, rthOnly: boolean): number | undefined {
+export function lastSettledMs(nowMs: number, rthOnly: boolean, stock = false): number | undefined {
   const open = rthOnly ? RTH_OPEN : EXT_OPEN;
   const close = (rthOnly ? RTH_CLOSE : EXT_CLOSE) + SETTLE_MIN;
   const now = nyDay(nowMs);
   const today: CalendarDay = { y: now.y, m: now.m, d: now.d };
+  // A stock's night session: Sunday to Thursday from 21:00, going on into the next trading day.
+  const night = stock && !rthOnly;
+  if (night && now.minutes >= NIGHT_OPEN && weekday(today) <= 4) return undefined;
   if (isWeekday(today)) {
     if (now.minutes >= close) return nyWallToEpochMs(today, close);
-    if (now.minutes >= open) return undefined;
+    if (night || now.minutes >= open) return undefined;
   }
   return nyWallToEpochMs(previousWeekday(today), close);
-}
-
-/** IB's overnight session of US stocks: 20:00 on Sunday to Thursday until 03:50 the next morning, New York. */
-const OVERNIGHT_OPEN = 1200;
-const OVERNIGHT_CLOSE = 230;
-
-/**
- * Unix ms since which bars of the overnight session cannot change any more (its last close plus
- * SETTLE_MIN), or undefined while a night (or its settling time) is running.
- */
-export function lastOvernightSettledMs(nowMs: number): number | undefined {
-  const settle = OVERNIGHT_CLOSE + SETTLE_MIN;
-  const now = nyDay(nowMs);
-  const today: CalendarDay = { y: now.y, m: now.m, d: now.d };
-  const wd = weekday(today);
-  // A night starts on Sunday to Thursday evenings and ends on Monday to Friday mornings.
-  if (now.minutes >= OVERNIGHT_OPEN && wd <= 4) return undefined;
-  if (now.minutes < settle && isWeekday(today)) return undefined;
-  let day = now.minutes < settle ? addDays(today, -1) : today;
-  while (!isWeekday(day)) day = addDays(day, -1);
-  return nyWallToEpochMs(day, settle);
 }
 
 /** Bars of a US instrument fetched after the last session settled stay final until the next session. */
 export function isSettled(spec: HistorySpec, contract: ContractRef, fetchedAt: number, nowMs: number): boolean {
   if (!usSessions(contract)) return false;
-  const at = isOvernightContract(contract) ? lastOvernightSettledMs(nowMs) : lastSettledMs(nowMs, spec.useRTH === 1);
+  const at = lastSettledMs(nowMs, spec.useRTH === 1, contract.secType === 'STK');
   return at !== undefined && fetchedAt >= at;
 }
 
