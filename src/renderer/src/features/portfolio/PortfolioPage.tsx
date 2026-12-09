@@ -34,9 +34,15 @@ import { usePositionRows } from './usePositionRows';
  * the last baseline and the row's `alignItems: last baseline` lines the 36 and 22px values up; the
  * row's bottom padding makes room for it.
  */
+/** A figure's tone from its sign color: up, down, or none (zero, no value, or not signed). */
+function toneOf(color: string | undefined): 'up' | 'dn' | undefined {
+  return color === 'var(--up)' ? 'up' : color === 'var(--dn)' ? 'dn' : undefined;
+}
+
 function Stat({ label, children, color, big, title, foot }: { label: string; children: ReactNode; color?: string; big?: boolean; title?: string; foot?: ReactNode }) {
   return (
-    <div title={title} style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10 }}>
+    // The glass skin draws each figure as a widget tile; data-tone picks its color (styles/glass.css).
+    <div data-glass="tile" data-tone={big ? 'hero' : toneOf(color)} title={title} style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ fontSize: 13, color: 'var(--mu)', whiteSpace: 'nowrap' }}>{label}</div>
       <div
         className="selectable"
@@ -172,7 +178,7 @@ function Header({ account, figures, counts }: { account: AccountSummary | null; 
     <div data-glass="pane" data-glass-inset="" style={{ position: 'relative', zIndex: 3, background: 'var(--p)', boxShadow: '0 1px 0 var(--ln)', flexShrink: 0 }}>
       <StaleNote account={account} />
       {/* Tier 1. The bottom padding holds the cushion under Excess Liquidity. */}
-      <div style={{ padding: '24px 32px 32px', display: 'flex', alignItems: 'last baseline', gap: '24px 44px', flexWrap: 'wrap', ...dim }}>
+      <div data-glass="stage" style={{ padding: '24px 32px 32px', display: 'flex', alignItems: 'last baseline', gap: '24px 44px', flexWrap: 'wrap', ...dim }}>
         <Stat label={accountId === DASH ? m.netLiq : `${m.netLiq} · ${accountId}`} big>
           {money(a?.netLiquidation, a?.currency)}
         </Stat>

@@ -122,10 +122,11 @@ function PriceRow({
 /** A two-way segmented switch (trail by % or $, offset by % or $). */
 function PctAmt({ value, onChange, lock }: { value: 'pct' | 'amt'; onChange: (v: 'pct' | 'amt') => void; /** Why the mode cannot change. */ lock?: string | null }) {
   return (
-    <div style={{ display: 'flex', background: 'var(--p2)', padding: 2 }} title={lock ?? undefined}>
+    <div data-glass="seg" style={{ display: 'flex', background: 'var(--p2)', padding: 2 }} title={lock ?? undefined}>
       {(['pct', 'amt'] as const).map((k) => (
         <div
           key={k}
+          data-active={value === k || undefined}
           onClick={lock || value === k ? undefined : () => onChange(k)}
           aria-disabled={!!lock && value !== k}
           style={{
@@ -176,8 +177,8 @@ export function QuoteBoxes({ T, S, onPick, title }: { T: TicketCtl; S: TicketSca
     boxShadow: which === 'ask' ? (buy ? 'inset 0 0 0 1px var(--up)' : 'none') : buy ? 'none' : 'inset 0 0 0 1px var(--dn)',
   });
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontVariantNumeric: 'tabular-nums', ...lockStyle(T) }}>
-      <div onClick={pick('bid')} title={tip('bid')} style={box('bid')}>
+    <div data-glass="stage" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontVariantNumeric: 'tabular-nums', ...lockStyle(T) }}>
+      <div data-glass="tile" data-tone="dn" onClick={pick('bid')} title={tip('bid')} style={box('bid')}>
         <div style={S.label}>
           {m.bid} × {sizeText(q?.bidSize)}
         </div>
@@ -185,7 +186,7 @@ export function QuoteBoxes({ T, S, onPick, title }: { T: TicketCtl; S: TicketSca
           {priceText(market.bid, minTick)}
         </div>
       </div>
-      <div onClick={pick('ask')} title={tip('ask')} style={box('ask')}>
+      <div data-glass="tile" data-tone="up" onClick={pick('ask')} title={tip('ask')} style={box('ask')}>
         <div style={S.label}>
           {m.ask} × {sizeText(q?.askSize)}
         </div>
@@ -227,13 +228,14 @@ export function MarketIssue({ T }: { T: TicketCtl }) {
 export function SideSwitch({ T, S }: { T: TicketCtl; S: TicketScale }) {
   const { t, sideLock, c } = T;
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', background: 'var(--p2)', padding: 3, ...lockStyle(T) }}>
+    <div data-glass="seg" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', background: 'var(--p2)', padding: 3, ...lockStyle(T) }}>
       {(['BUY', 'SELL'] as const).map((side) => {
         const on = t.side === side;
         const why = on ? null : sideLock;
         return (
           <div
             key={side}
+            data-active={on || undefined}
             onClick={why ? undefined : () => T.setSide(side)}
             title={why ?? undefined}
             style={{
@@ -269,7 +271,7 @@ export function OrderTypeRow({ T, S }: { T: TicketCtl; S: TicketScale }) {
   return (
     <>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, ...lockStyle(T) }}>
-        <div style={{ display: 'flex', gap: 4 }}>
+        <div data-glass="chips" style={{ display: 'flex', gap: 4 }}>
           {MAIN_ORDER_TYPES.map((k) => {
             const why = k === type ? null : typeWhy(k);
             return (
@@ -583,7 +585,7 @@ export function TifRow({ T, S, session = true }: { T: TicketCtl; S: TicketScale;
           </div>
         )}
       </div>
-      <div style={{ display: 'flex', gap: 4 }}>
+      <div data-glass="chips" style={{ display: 'flex', gap: 4 }}>
         {TIME_IN_FORCES.map((k) => {
           const why = tifWhy(k);
           return (

@@ -16,10 +16,10 @@ import type { Appearance, MainContext } from './context';
 import { finderIconFor } from './finderIcon';
 
 const BACKGROUND = { dark: '#15181A', light: '#EAEDEA' } as const;
-/** The glass skin's opaque panel color (--p in tokens.css), for the Windows / Linux caption buttons. */
-const GLASS_PANEL = { dark: '#23282D', light: '#F7F8FA' } as const;
-/** Glass on Windows / Linux: the window under the page's gradient backdrop (--bg's base color). */
-const GLASS_BACKGROUND = { dark: '#14171B', light: '#E4E8EE' } as const;
+/** The glass skin's top bar, dark teal in both themes (styles/glass.css), under the Windows / Linux caption buttons. */
+const GLASS_BAR = '#0B2531';
+/** Glass on Windows / Linux: the window under the page's backdrop (--bg in styles/glass.css). */
+const GLASS_BACKGROUND = { dark: '#0C2129', light: '#E3EBE7' } as const;
 
 /**
  * The window's own look for a theme and style. The glass style on macOS shows the desktop through the
@@ -217,17 +217,14 @@ export function createAppearance(ctx: MainContext): Appearance {
 /**
  * Windows / Linux caption buttons over the 56px top bar: panel color (--p) with muted symbols (--mu).
  * 55px high so the bar's 1px bottom border stays visible under the buttons. While locked they sit
- * on the lock screen, whose background is --bg. In the glass style they take its panel color and, while
- * locked, its backdrop's base color.
+ * on the lock screen, whose background is --bg. In the glass style they take its dark teal bar with
+ * light symbols in both themes and, while locked, its backdrop's color.
  */
 export function titleBarOverlay(dark: boolean, locked = false, style: UiStyle = 'solid'): { color: string; symbolColor: string; height: number } {
-  const glass = style === 'glass';
-  const color = locked
-    ? glass
-      ? dark ? GLASS_BACKGROUND.dark : GLASS_BACKGROUND.light
-      : dark ? BACKGROUND.dark : BACKGROUND.light
-    : glass
-      ? dark ? GLASS_PANEL.dark : GLASS_PANEL.light
-      : dark ? '#1A1E20' : '#F4F6F4';
+  if (style === 'glass') {
+    if (locked) return { color: dark ? GLASS_BACKGROUND.dark : GLASS_BACKGROUND.light, symbolColor: dark ? '#A3BCC2' : '#4B6067', height: 55 };
+    return { color: GLASS_BAR, symbolColor: '#A3BCC2', height: 55 };
+  }
+  const color = locked ? (dark ? BACKGROUND.dark : BACKGROUND.light) : dark ? '#1A1E20' : '#F4F6F4';
   return { color, symbolColor: dark ? '#7F8B85' : '#5B6B61', height: 55 };
 }
