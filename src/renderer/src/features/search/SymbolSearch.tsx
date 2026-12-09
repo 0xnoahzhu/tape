@@ -233,6 +233,7 @@ export function SymbolSearch() {
             onMouseDown={(e) => e.preventDefault()}
             data-glass="float"
             data-glass-clip=""
+            data-glass-menu=""
             style={{
               position: 'fixed',
               left: rect.left,

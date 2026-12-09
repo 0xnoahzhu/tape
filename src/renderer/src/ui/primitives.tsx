@@ -94,7 +94,7 @@ export function Segmented<K extends string | number>({
   activeBg?: string;
 }) {
   return (
-    <div style={{ display: 'flex', background: trackBg, padding: 3, ...style }}>
+    <div data-glass="seg" style={{ display: 'flex', background: trackBg, padding: 3, ...style }}>
       {options.map((o) => (
         <div
           key={String(o.key)}
@@ -170,7 +170,9 @@ export function TabItems<K extends string>({
   itemStyle?: CSSProperties;
 }) {
   return (
-    <>
+    // No box of its own (display: contents): the items lay out in the caller's row. The glass skin
+    // makes it a pill track (styles/glass.css, data-glass="tabs").
+    <div data-glass="tabs" style={{ display: 'contents' }}>
       {tabs.map((t) => (
         <div
           key={t.key}
@@ -197,7 +199,7 @@ export function TabItems<K extends string>({
           </div>
         </div>
       ))}
-    </>
+    </div>
   );
 }
 
@@ -553,6 +555,7 @@ export function Popover({ children, style }: { children: ReactNode; style?: CSSP
     <div
       data-glass="float"
       data-glass-clip=""
+      data-glass-menu=""
       style={{
         position: 'absolute',
         zIndex: 7,
