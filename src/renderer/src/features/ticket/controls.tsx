@@ -111,7 +111,7 @@ export function Check({ on, label, onToggle, disabled, title }: { on: boolean; l
 /** Segmented choice on the panel's p track (the condition operator, the stop-loss type, …). */
 export function Seg<K extends string | number>({ options, value, onChange, style, itemStyle }: { options: Choice<K>[]; value: K; onChange: (k: K) => void; style?: CSSProperties; itemStyle?: CSSProperties }) {
   return (
-    <div role="radiogroup" data-glass="seg" style={{ display: 'flex', background: 'var(--p)', padding: 2, gap: 2, boxShadow: 'inset 0 0 0 1px var(--ln)', ...style }}>
+    <div role="radiogroup" style={{ display: 'flex', background: 'var(--p)', padding: 2, gap: 2, boxShadow: 'inset 0 0 0 1px var(--ln)', ...style }}>
       {options.map((o) => {
         const on = o.key === value;
         return (

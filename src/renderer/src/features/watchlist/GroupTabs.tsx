@@ -303,7 +303,7 @@ export function GroupTabs({
   const caret = <span style={{ fontSize: 8, color: 'var(--dm)', alignSelf: 'center' }}>▼</span>;
 
   return (
-    <div ref={moreRef} data-glass="wltabs" style={{ position: 'relative', flexShrink: 0 }}>
+    <div ref={moreRef} style={{ position: 'relative', flexShrink: 0 }}>
       {/* Every tab, unseen: their widths decide how many fit (fitTabs). */}
       <div ref={measureRef} aria-hidden style={{ position: 'absolute', visibility: 'hidden', pointerEvents: 'none', display: 'flex', height: 0, overflow: 'hidden', whiteSpace: 'nowrap' }}>
         <span data-m="all" style={tabStyle(false, false, false)}>

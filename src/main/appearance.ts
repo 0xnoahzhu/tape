@@ -16,8 +16,10 @@ import type { Appearance, MainContext } from './context';
 import { finderIconFor } from './finderIcon';
 
 const BACKGROUND = { dark: '#15181A', light: '#EAEDEA' } as const;
-/** Glass on Windows / Linux: the window under the page's neutral backdrop (--backdrop in styles/glass.css). */
-const GLASS_BACKGROUND = { dark: '#0A0A0B', light: '#F5F5F7' } as const;
+/** The glass skin's opaque panel color (--p in tokens.css), for the Windows / Linux caption buttons. */
+const GLASS_PANEL = { dark: '#23282D', light: '#F7F8FA' } as const;
+/** Glass on Windows / Linux: the window under the page's gradient backdrop (--bg's base color). */
+const GLASS_BACKGROUND = { dark: '#14171B', light: '#E4E8EE' } as const;
 
 /**
  * The window's own look for a theme and style. The glass style on macOS shows the desktop through the
@@ -215,15 +217,17 @@ export function createAppearance(ctx: MainContext): Appearance {
 /**
  * Windows / Linux caption buttons over the 56px top bar: panel color (--p) with muted symbols (--mu).
  * 55px high so the bar's 1px bottom border stays visible under the buttons. While locked they sit
- * on the lock screen, whose background is --bg. In the glass style the top bar is drawn on the page
- * itself, so they take the page's color (--backdrop in styles/glass.css), locked or not.
+ * on the lock screen, whose background is --bg. In the glass style they take its panel color and, while
+ * locked, its backdrop's base color.
  */
 export function titleBarOverlay(dark: boolean, locked = false, style: UiStyle = 'solid'): { color: string; symbolColor: string; height: number } {
-  const color =
-    style === 'glass'
+  const glass = style === 'glass';
+  const color = locked
+    ? glass
       ? dark ? GLASS_BACKGROUND.dark : GLASS_BACKGROUND.light
-      : locked
-        ? dark ? BACKGROUND.dark : BACKGROUND.light
-        : dark ? '#1A1E20' : '#F4F6F4';
+      : dark ? BACKGROUND.dark : BACKGROUND.light
+    : glass
+      ? dark ? GLASS_PANEL.dark : GLASS_PANEL.light
+      : dark ? '#1A1E20' : '#F4F6F4';
   return { color, symbolColor: dark ? '#7F8B85' : '#5B6B61', height: 55 };
 }

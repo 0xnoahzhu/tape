@@ -1,37 +1,24 @@
 /* Skin "g": the glass style (Settings › General › Appearance: Solid · Glass; lib/skin.ts).
 
-   A neutral page (near-black in dark, off-white in light) with solid panels a step lighter, each
-   with a hairline rim and large radii. Controls are pills: tabs and segmented choices sit in a
-   faint pill track, and the chosen one is a raised "lens" (lighter, a specular top edge, a bright
-   rim and a soft shadow). Lists select with a soft rounded fill, not an underline or an accent
-   bar. What floats above the content (menus, popovers, floating panels, dialogs) is frosted
-   glass: a heavy blur, a slight tint and a rim that catches the light, brighter along the top
-   with a faint glow at the bottom. Light does the work of rules: gradients and inset shadows
-   only, no WebGL.
+   Rounded panels float in 8px gaps over the window. On macOS the window itself is clear over the
+   native vibrancy material (main/appearance.ts), so the blurred desktop shows between the panels;
+   elsewhere a soft gradient backdrop stands in. Depth comes from light: a specular top edge, a
+   faint rim and a soft shadow instead of 1px rules.
 
-   On macOS the window is clear over the native vibrancy material (main/appearance.ts); elsewhere
-   the page is a plain neutral backdrop.
-
-   Content stays readable: the panes that hold prices, rows, the chart and the order ticket are
-   nearly opaque (--glassPane), and every inner fill keeps the opaque --p, so text, prices, P&L
-   colors and knockouts (halos, sticky cells, rings) read as in the solid skin. The up / down,
-   accent and moving-average hues are the solid skin's (tokens.css).
+   Content stays solid: the panes that hold prices, rows, the chart and the order ticket are nearly
+   opaque (--glassPane), and every inner fill keeps the opaque --p, so text, prices, P&L colors and
+   knockouts (halos, sticky cells, rings) read as in the solid skin. Only what floats above the
+   content (bars, menus, popovers, floating panels, dialogs, toasts) is see-through and blurred.
 
    Surfaces opt in with data-glass:
      backdrop  the page behind everything (App.tsx)
-     bar       a toolbar: the top bar (data-glass-edge="top"), the trade page's view tabs
+     bar       a toolbar: the top bar, the trade page's view tabs
      pane      a docked panel: watchlist, chart, activity, ticket, settings, portfolio cards
      clear     a wrapper that would paint over the gaps (it lets them show)
      card      a solid block inside a pane (the options desk's chain, strategy and charts)
-     inner     a header or strip inside a pane or float that takes the surface's own look
-     float     menus, popovers, floating panels, dialogs (data-glass-menu: a menu's rows are pills)
+     inner     a header or strip inside a pane or float that takes the surface's glass
+     float     menus, popovers, floating panels, dialogs
      toast     like float, but its box-shadow is its own (it marks errors and warnings)
-     scrim     a dialog's backdrop
-   and controls with:
-     tabs      underline tabs (TabItems): a pill track, the active tab the lens
-     seg       a segmented choice: a pill track, the chosen item ([data-active] or aria-checked) the lens
-     chips     a row of outlined chips (order types, TIF): a pill track, the chosen chip the lens
-     wltabs    the watchlist's group tabs: pills, the open group the lens
    Inline styles set the solid look; the rules below override them in this skin only. */
 
 [data-sk='g'] {
@@ -40,72 +27,59 @@
   --num: var(--mono);
   --rowGap: 0px;
   --gbg: transparent;
-  --radius: 16px;
-  --radiusFloat: 16px;
-  --radiusCtl: 10px;
+  --radius: 12px;
+  --radiusFloat: 14px;
 }
 
 [data-sk='g'][data-th='dark'] {
-  --bg: #0a0a0b;
-  --p: #111214;
-  --p2: #1b1c1f;
-  --ln: rgba(255, 255, 255, 0.08);
-  --ln2: rgba(255, 255, 255, 0.055);
-  --tx: #f4f4f5;
-  --mu: #a1a1aa;
-  --dm: #8e8f98;
-  --sel: #1e1f23;
-  --cv: #0e0f11;
-  --ov: rgba(0, 0, 0, 0.5);
-  --backdrop: #0a0a0b;
-  --glassPane: rgba(17, 18, 20, 0.94);
-  --glassFloat: rgba(24, 25, 28, 0.72);
-  --rim: rgba(255, 255, 255, 0.075);
-  --rimTop: rgba(255, 255, 255, 0.2);
-  --rimGlow: rgba(255, 255, 255, 0.05);
-  --shade: rgba(0, 0, 0, 0.55);
-  --track: rgba(255, 255, 255, 0.06);
-  --navFill: rgba(22, 23, 26, 0.7);
-  --lensFill: linear-gradient(180deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.085));
-  --lensRim: rgba(255, 255, 255, 0.13);
-  --lensSpec: rgba(255, 255, 255, 0.3);
-  --lensShade: 0 1px 2px rgba(0, 0, 0, 0.45), 0 4px 12px -2px rgba(0, 0, 0, 0.5);
-  --sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.04) 55%, rgba(255, 255, 255, 0));
-  --sheenRim: rgba(255, 255, 255, 0.28);
+  --bg: #14171b;
+  --p: #23282d;
+  --p2: #2d3339;
+  --ln: rgba(255, 255, 255, 0.1);
+  --ln2: rgba(255, 255, 255, 0.065);
+  --tx: #e2e6ea;
+  --mu: #a2abb4;
+  --dm: #838d98;
+  --sel: #263a30;
+  --cv: #1f2429;
+  --ov: rgba(0, 0, 0, 0.38);
+  --glassPane: rgba(35, 40, 45, 0.86);
+  --glassBar: rgba(35, 40, 45, 0.6);
+  --glassFloat: rgba(38, 43, 49, 0.8);
+  --glassRim: rgba(255, 255, 255, 0.08);
+  --glassSpec: rgba(255, 255, 255, 0.13);
+  --glassShade: rgba(0, 0, 0, 0.42);
+  --backdrop: radial-gradient(1100px 760px at 12% -12%, rgba(79, 203, 134, 0.16), transparent 62%),
+    radial-gradient(1000px 720px at 104% 112%, rgba(72, 118, 222, 0.2), transparent 60%),
+    radial-gradient(700px 500px at 70% 30%, rgba(163, 125, 220, 0.08), transparent 70%),
+    linear-gradient(160deg, #1a1e24, #0f1215);
 }
 
 [data-sk='g'][data-th='light'] {
-  --bg: #f5f5f7;
-  --p: #ffffff;
-  --p2: #f3f3f5;
-  --ln: rgba(0, 0, 0, 0.08);
-  --ln2: rgba(0, 0, 0, 0.055);
-  --tx: #0b0b0c;
-  --mu: #52525b;
-  --dm: #71717a;
-  --sel: #eeeef1;
-  --cv: #f1f1f3;
-  --ov: rgba(10, 10, 12, 0.18);
-  --backdrop: #f5f5f7;
-  --glassPane: rgba(255, 255, 255, 0.94);
-  --glassFloat: rgba(255, 255, 255, 0.72);
-  --rim: rgba(0, 0, 0, 0.08);
-  --rimTop: rgba(255, 255, 255, 0.95);
-  --rimGlow: rgba(255, 255, 255, 0.6);
-  --shade: rgba(15, 15, 25, 0.13);
-  --track: rgba(0, 0, 0, 0.05);
-  --navFill: rgba(255, 255, 255, 0.7);
-  --lensFill: linear-gradient(180deg, #ffffff, #fbfbfc);
-  --lensRim: rgba(0, 0, 0, 0.07);
-  --lensSpec: #ffffff;
-  --lensShade: 0 1px 2px rgba(15, 15, 25, 0.1), 0 4px 12px -2px rgba(15, 15, 25, 0.14);
-  --sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.05) 55%, rgba(255, 255, 255, 0));
-  --sheenRim: rgba(255, 255, 255, 0.35);
+  --bg: #e4e8ee;
+  --p: #f7f8fa;
+  --p2: #eceff3;
+  --ln: rgba(20, 32, 48, 0.11);
+  --ln2: rgba(20, 32, 48, 0.07);
+  --tx: #1b222a;
+  --mu: #4e5864;
+  --dm: #747e8a;
+  --sel: #e0ede6;
+  --cv: #e4e8ed;
+  --ov: rgba(20, 32, 48, 0.2);
+  --glassPane: rgba(250, 251, 253, 0.84);
+  --glassBar: rgba(250, 251, 253, 0.56);
+  --glassFloat: rgba(252, 253, 255, 0.78);
+  --glassRim: rgba(20, 32, 48, 0.08);
+  --glassSpec: rgba(255, 255, 255, 0.95);
+  --glassShade: rgba(28, 40, 64, 0.14);
+  --backdrop: radial-gradient(1100px 760px at 10% -14%, rgba(39, 146, 92, 0.16), transparent 62%),
+    radial-gradient(1000px 720px at 104% 112%, rgba(70, 130, 208, 0.22), transparent 60%),
+    radial-gradient(700px 500px at 72% 28%, rgba(128, 66, 235, 0.07), transparent 70%),
+    linear-gradient(160deg, #eef1f5, #dfe4eb);
 }
 
-/* ---------- The page ---------- */
-
-/* Behind the panels: clear on macOS (the vibrancy material shows), the neutral page elsewhere. */
+/* The page behind the panels: clear on macOS (the vibrancy material shows), the gradient elsewhere. */
 html[data-sk='g'] body,
 [data-sk='g'] [data-glass='backdrop'] {
   background: var(--backdrop) !important;
@@ -119,243 +93,90 @@ html[data-sk='g'][data-platform='darwin'] [data-glass='backdrop'] {
   background: transparent !important;
 }
 
-/* ---------- Surfaces ---------- */
-
-/* Docked panels: solid, a step lighter than the page, a hairline rim, large radii. */
+/* Docked panels: nearly opaque, rounded, lit from above. No blur: nothing but the backdrop is under them. */
 [data-sk='g'] [data-glass='pane'] {
   background: var(--glassPane) !important;
   border-radius: var(--radius);
   box-shadow:
-    inset 0 0 0 1px var(--rim),
-    0 1px 2px rgba(0, 0, 0, 0.04),
-    0 12px 32px -18px var(--shade) !important;
+    inset 0 1px 0 var(--glassSpec),
+    inset 0 0 0 1px var(--glassRim),
+    0 10px 28px -14px var(--glassShade) !important;
 }
 
-/* The top bar is the title bar: it sits on the page itself, with only its controls drawn. */
+/* Toolbars: the most see-through layer, a hairline of light along the top instead of a rule below. */
+[data-sk='g'] [data-glass='bar'] {
+  background: var(--glassBar) !important;
+  -webkit-backdrop-filter: blur(30px) saturate(1.7);
+  backdrop-filter: blur(30px) saturate(1.7);
+  box-shadow:
+    inset 0 1px 0 var(--glassSpec),
+    inset 0 0 0 1px var(--glassRim) !important;
+}
+/* The top bar spans the window (it is the title bar): rounded only where it meets the panels. */
 [data-sk='g'] [data-glass='bar'][data-glass-edge='top'] {
-  background: transparent !important;
-  box-shadow: none !important;
+  border-radius: 0 0 var(--radius) var(--radius);
+  box-shadow:
+    inset 0 -1px 0 var(--glassRim),
+    0 8px 24px -16px var(--glassShade) !important;
 }
-/* The trade page's view tabs: no strip, just the pill track on the page. */
 [data-sk='g'] [data-glass='bar']:not([data-glass-edge]) {
-  background: transparent !important;
-  box-shadow: none !important;
+  border-radius: var(--radius);
 }
 
-/* What floats above the content: frosted glass, a rim that catches the light (brighter along the
-   top, a faint glow along the bottom) and a deep, soft shadow. */
+/* What floats above the content: see-through, blurred, more rounded, with a deeper shadow. */
 [data-sk='g'] [data-glass='float'],
 [data-sk='g'] [data-glass='toast'] {
   background: var(--glassFloat) !important;
-  -webkit-backdrop-filter: blur(32px) saturate(1.8);
-  backdrop-filter: blur(32px) saturate(1.8);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  backdrop-filter: blur(28px) saturate(1.8);
   border-radius: var(--radiusFloat);
 }
 [data-sk='g'] [data-glass='float'] {
   box-shadow:
-    inset 0 1px 0 var(--rimTop),
-    inset 0 0 0 1px var(--rim),
-    inset 1px 0 0 var(--rimGlow),
-    inset -1px 0 0 var(--rimGlow),
-    inset 0 -10px 18px -14px var(--rimGlow),
-    0 0 0 0.5px var(--shade),
-    0 24px 56px -12px var(--shade) !important;
+    inset 0 1px 0 var(--glassSpec),
+    inset 0 0 0 1px var(--glassRim),
+    0 0 0 0.5px var(--glassShade),
+    0 18px 48px -10px var(--glassShade) !important;
 }
-/* A toast keeps its own shadow (its red edge marks an error or an unconfirmed send). */
-
 /* Menus and popovers keep their rows inside the rounded corners. */
 [data-sk='g'] [data-glass='float'][data-glass-clip=''] {
   overflow: clip;
 }
-/* A floating panel clips its content to its corners; its resize handles (aria-hidden, half outside
-   the panel) stay whole. */
-[data-sk='g'] [data-glass='float'][data-glass-clip='children'] > :not([aria-hidden]) {
-  border-radius: inherit;
-  overflow: clip;
-}
+/* A toast keeps its own shadow (its red edge marks an error or an unconfirmed send). */
 
-/* Inside floats and panes, headers and strips painted with --p take the surface's own look. */
+/* Inside floats and bars, headers and strips painted with --p take the surface's own glass. */
 [data-sk='g'] [data-glass='float'] [data-glass='inner'],
 [data-sk='g'] [data-glass='pane'] [data-glass='inner'] {
   background: transparent !important;
 }
 
-/* A pane that spans the page edge to edge in the solid skin (the Portfolio header) floats in the
-   page padding here. */
-[data-sk='g'] [data-glass='pane'][data-glass-inset] {
-  margin: var(--pad) var(--pad) 0;
-}
-
-/* Solid blocks inside a pane: soft corners and a hairline rim, no shadow of their own. */
-[data-sk='g'] [data-glass='card'] {
-  border-radius: 12px;
-  box-shadow: inset 0 0 0 1px var(--rim);
-}
-
 /* Dialog scrims soften what is behind them rather than only darkening it. */
 [data-sk='g'] [data-glass='scrim'] {
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-}
-/* Dialogs: the larger float. */
-[data-sk='g'] [data-glass='scrim'] > [data-glass='float'] {
-  border-radius: 20px;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
 }
 
-/* Menu rows: rounded pills inset from the menu's edge; the chosen row a soft fill, not a bar. */
-[data-sk='g'] [data-glass-menu] :is([role^='menuitem'], [role='option'], .hover-p2) {
-  margin: 0 6px;
-  border-radius: 8px;
-}
-[data-sk='g'] [data-glass-menu] [aria-checked='true']:is([role^='menuitem'], [role='option']) {
-  box-shadow: none !important;
-  background-color: var(--sel);
-}
-
-/* ---------- Controls ---------- */
-
-/* Soft corners on buttons, outlined fields and chips (an inset or outer 1px ring), quote boxes and
-   filled buttons. They are matched by their inline styles, so every control gets them without a
-   marker. Style attributes keep var() values as written. */
+/* Controls take soft corners: buttons, segmented choices, outlined fields and chips (an inset or
+   outer 1px ring), quote boxes and filled buttons. They are matched by their inline styles, so
+   every control gets them without a marker; underline tabs (an inset bottom rule) and the glass
+   surfaces themselves are left alone. Style attributes keep var() values as written. */
 [data-sk='g']
   :is(
     button,
-    [role='button'],
+    [role='radio'],
+    [role='radiogroup'],
     [role='checkbox'],
+    [role='switch'],
     [style*='inset 0 0 0 1px var('],
     [style*='box-shadow: 0 0 0 1px var('],
     [style*='background: var(--p2)'],
+    [style*='background: var(--sel)'],
     [style*='background: var(--ac)'],
     [style*='background: var(--up)'],
     [style*='background: var(--dn)'],
-    [style*='background: var(--r)']
-  ):not([data-glass], [role='tab'], [data-key]) {
-  border-radius: var(--radiusCtl);
-}
-
-/* Selection in lists and navigation (the watchlist's row, Settings' section, a search result): a
-   soft rounded fill instead of an accent bar. A drop target keeps its ring. */
-[data-sk='g'] [style*='background: var(--sel)']:not([data-glass], [style*='inset 0 0 0 1px var(--ac)']) {
-  border-radius: 8px;
-  box-shadow: none !important;
-}
-[data-sk='g'] .hover-p2:hover {
-  border-radius: 8px;
-}
-
-/* The pill track: tabs, segmented choices and chip rows. */
-[data-sk='g'] [data-glass='tabs'] {
-  display: flex !important;
-  align-self: center;
-  align-items: stretch;
-  flex-shrink: 0;
-  gap: 2px;
-  height: 34px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--track);
-}
-[data-sk='g'] :is([data-glass='seg'], [role='radiogroup']),
-[data-sk='g'] [data-glass='chips'] {
-  gap: 2px !important;
-  padding: 3px !important;
-  border-radius: 999px;
-  background: var(--track) !important;
-  box-shadow: none !important;
-}
-/* The top bar's pages: one rounded-full container with a faint rim, as a site's header nav. */
-[data-sk='g'] [data-glass-edge='top'] [data-glass='tabs'] {
-  background: var(--navFill);
-  box-shadow: inset 0 0 0 1px var(--rim);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
-}
-
-/* Items on a track: pills with no rule of their own. */
-[data-sk='g'] [data-glass='tabs'] > [data-key] {
-  padding: 0 14px !important;
-  border-radius: 999px;
-  box-shadow: none !important;
-  font-weight: 500 !important;
-  transition:
-    background-color 0.15s,
-    color 0.15s,
-    box-shadow 0.15s;
-}
-[data-sk='g'] :is([data-glass='seg'], [role='radiogroup']) > *,
-[data-sk='g'] [data-glass='chips'] > * {
-  border-radius: 999px;
-  background-color: transparent;
-  box-shadow: none !important;
-}
-[data-sk='g'] :is([data-glass='seg'], [role='radiogroup']) > :not([data-active], [aria-checked='true']) {
-  background: transparent !important;
-}
-[data-sk='g'] [data-glass='tabs'] > :not([data-active]):hover,
-[data-sk='g'] :is([data-glass='seg'], [role='radiogroup']) > :not([data-active], [aria-checked='true']):hover,
-[data-sk='g'] [data-glass='chips'] > :not([style*='var(--ac)']):hover {
-  color: var(--tx) !important;
-}
-
-/* The lens: the chosen item, raised in light. */
-[data-sk='g'] [data-glass='tabs'] > [data-active],
-[data-sk='g']
-  :is([data-glass='seg'], [role='radiogroup'])
-  > :is([data-active], [aria-checked='true']):not([style*='background: var(--up)'], [style*='background: var(--dn)']),
-[data-sk='g'] [data-glass='chips'] > [style*='inset 0 0 0 1px var(--ac)'],
-[data-sk='g'] [data-glass='wltabs'] [role='tab'][aria-selected='true'],
-[data-sk='g'] [data-chart='timeframes'] > [aria-pressed='true'] {
-  background: var(--lensFill) !important;
-  color: var(--tx) !important;
-  box-shadow:
-    inset 0 1px 0 var(--lensSpec),
-    inset 0 0 0 1px var(--lensRim),
-    inset 0 -1px 2px var(--rimGlow),
-    var(--lensShade) !important;
-  border-radius: 999px;
-}
-
-/* A colored choice or button (Buy, Sell, the accent, a red confirm) keeps its color under a tinted
-   glass: a top sheen and an inner rim. Only what can be clicked: small marks keep their shape. */
-[data-sk='g']
-  :is(
-      [style*='background: var(--up)'],
-      [style*='background: var(--dn)'],
-      [style*='background: var(--ac)'],
-      [style*='background: var(--r)']
-    ):is(button, [role='button'], [data-active], [style*='cursor: pointer']) {
-  background-image: var(--sheen) !important;
-  box-shadow:
-    inset 0 1px 0 var(--sheenRim),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
-    0 1px 2px rgba(0, 0, 0, 0.18),
-    0 6px 16px -8px rgba(0, 0, 0, 0.45) !important;
-}
-[data-sk='g'] [data-glass='seg'] > [data-active]:is([style*='background: var(--up)'], [style*='background: var(--dn)']) {
-  border-radius: 999px;
-}
-
-/* The watchlist's group tabs: pills on the bar, the open group the lens (above). */
-[data-sk='g'] [data-glass='wltabs'] [role='tablist'] {
-  box-shadow: none !important;
-  align-items: center !important;
-}
-/* The pills reach past their measured width (negative margins) so as many groups fit as in the
-   solid skin: GroupTabs measures the tabs and gaps unpadded. */
-[data-sk='g'] [data-glass='wltabs'] [role='tab'] {
-  padding: 0 8px !important;
-  margin: 0 -6px;
-  border-radius: 999px;
-  line-height: 28px !important;
-}
-[data-sk='g'] [data-glass='wltabs'] [role='tab'][aria-selected='false']:not([style*='var(--ac)']) {
-  box-shadow: none !important;
-}
-
-/* The chart's interval chips: pills; the active one is the lens (above). */
-[data-sk='g'] [data-chart='timeframes'] > [role='button'] {
-  border-radius: 999px;
+    [data-glass='control']
+  ):not([data-glass='pane'], [data-glass='bar'], [data-glass='float'], [data-glass='toast'], [data-glass='clear'], [style*='inset 0 -2px']) {
+  border-radius: 7px;
 }
 
 /* Scrollbars: a rounded thumb. */
@@ -365,5 +186,24 @@ html[data-sk='g'][data-platform='darwin'] [data-glass='backdrop'] {
 
 /* Keyboard focus: a rounded ring. */
 [data-sk='g'] button:focus-visible {
-  border-radius: var(--radiusCtl);
+  border-radius: 6px;
+}
+
+/* A floating panel clips its content to its corners; its resize handles (aria-hidden, half outside
+   the panel) stay whole. */
+[data-sk='g'] [data-glass='float'][data-glass-clip='children'] > :not([aria-hidden]) {
+  border-radius: inherit;
+  overflow: clip;
+}
+
+/* A pane that spans the page edge to edge in the solid skin (the Portfolio header) floats in the
+   page padding here. */
+[data-sk='g'] [data-glass='pane'][data-glass-inset] {
+  margin: var(--pad) var(--pad) 0;
+}
+
+/* Solid blocks inside a pane: soft corners and a faint rim, no shadow of their own. */
+[data-sk='g'] [data-glass='card'] {
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--glassRim);
 }
